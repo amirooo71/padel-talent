@@ -9,7 +9,7 @@
 
   // ---------- timestamps & merge (pure, testable) ----------
   function paths(s) {
-    const out = ['groups', 'settings', 'day5', 'day4.A', 'day4.B'];
+    const out = ['groups', 'settings', 'day5', 'day4.A', 'day4.B', 'absence', 'withdrawn'];
     Object.keys(s.results || {}).forEach(k => out.push('results.' + k));
     Object.keys(s.frozen || {}).forEach(k => out.push('frozen.' + k));
     return out;

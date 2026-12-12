@@ -127,7 +127,25 @@
   });
 
   // ---------- views ----------
+  function attRow(p, g) {
+    const abs = (state.absence || {})[p.id] || [];
+    const wd = (state.withdrawn || {})[p.id];
+    const from = p.fromDay || 1;
+    const chips = [1, 2, 3, 4, 5].map(d => {
+      const off = d < from || (wd && d >= wd);
+      const a = abs.includes(d);
+      return `<button class="chip ${off ? 'off' : a ? 'abs' : 'ok'}" ${off ? 'disabled' : ''} data-abs="${p.id}:${d}" title="روز ${fa(d)}: ${a ? 'غایب' : 'حاضر'}">${fa(d)}</button>`;
+    }).join('');
+    const isOrig = !p.fromDay;
+    const hasSub = isOrig && state.groups[g].players.find(x => x.id === p.id && x.sub);
+    return `<div class="att"><span class="small muted">حضور:</span>${chips}
+      <select class="mini" data-wd="${p.id}"><option value="">بازی می‌کند</option>${[1, 2, 3, 4, 5].filter(d => d >= from).map(d => `<option value="${d}" ${wd === d ? 'selected' : ''}>انصراف از روز ${fa(d)}</option>`).join('')}</select>
+      ${isOrig && !hasSub ? `<button class="btn small light" data-subadd="${g}:${p.id}">جایگزین</button>` : ''}
+    </div>`;
+  }
+
   function viewPlayers() {
+    const started = Object.keys(state.results).length > 0;
     const col = g => {
       const ps = state.groups[g].players;
       const n = ps.length;
@@ -136,23 +154,29 @@
       return `<div class="card">
         <div class="row" style="justify-content:space-between"><h3 style="margin:0">گروه ${g}</h3>${st}</div>
         <p class="small muted" style="margin:4px 0 8px">ترتیب لیست = رتبه‌ی تخمینی شما (بهترین بالا). برنامه بر اساس همین ترتیب شماره‌گذاری می‌شود.</p>
-        <ol class="plist">${ps.map((p, i) => `<li>
-          <span class="num">${fa(i + 1)}</span>
-          <input value="${esc(p.name)}" data-rename="${p.id}">
-          <button class="iconbtn" data-up="${g}:${i}" title="بالا">▲</button>
-          <button class="iconbtn" data-down="${g}:${i}" title="پایین">▼</button>
-          <button class="iconbtn" data-del="${g}:${i}" title="حذف">✕</button>
+        <ol class="plist">${ps.map((p, i) => `<li class="prow">
+          <div class="row" style="width:100%;gap:8px;flex-wrap:nowrap">
+            <span class="num">${fa(i + 1)}</span>
+            <input value="${esc(p.name)}" data-rename="${p.id}">
+            ${started ? '' : `<button class="iconbtn" data-up="${g}:${i}" title="بالا">▲</button>
+            <button class="iconbtn" data-down="${g}:${i}" title="پایین">▼</button>
+            <button class="iconbtn" data-del="${g}:${i}" title="حذف">✕</button>`}
+          </div>
+          ${attRow(p, g)}
+          ${p.sub ? `<div class="subrow"><span class="badge b-blue">جایگزین از روز ${fa(p.sub.fromDay)}</span>
+              <input value="${esc(p.sub.name)}" data-rename="${p.sub.id}">
+              <button class="iconbtn" data-subdel="${g}:${i}" title="حذف جایگزین">✕</button></div>${attRow(p.sub, g)}` : ''}
         </li>`).join('')}</ol>
-        <form class="addrow" data-add="${g}">
+        ${started ? '' : `<form class="addrow" data-add="${g}">
           <input placeholder="نام بازیکن جدید" name="nm" autocomplete="off">
           <button class="btn" ${n >= 10 ? 'disabled' : ''}>افزودن</button>
-        </form>
+        </form>`}
       </div>`;
     };
     const anyRes = Object.keys(state.results).length > 0;
     return `<h2>بازیکنان</h2>
       <p class="lead">هر گروه ۷ تا ۱۰ نفر. اگر تعداد فرد باشد، برنامه خودش «جوکر» (کمک‌مربی یا اسپارینگ هم‌سطح وسط گروه) اضافه می‌کند. امتیاز جوکر در رتبه‌بندی حساب نمی‌شود.</p>
-      ${anyRes ? '<div class="warn">نتیجه‌هایی ثبت شده است. تغییر تعداد یا ترتیب بازیکنان، جدول روزهای ثبت‌شده را به‌هم می‌زند. فقط قبل از شروع روز ۱ ترتیب را عوض کنید.</div>' : ''}
+      ${anyRes ? '<div class="note">برنامه شروع شده؛ ترتیب و تعداد قفل است. برای تغییر اسم کافی است همان‌جا بنویسید. برای کسی که یک روز نمی‌آید روی شماره‌ی آن روز بزنید (قرمز = غایب)؛ جوکر جایش بازی می‌کند و آن روز در میانگینش حساب نمی‌شود. برای کسی که دیگر نمی‌آید «انصراف از روز…» را انتخاب کنید و اگر کسی جایش آمد «جایگزین» را بزنید.</div>' : '<div class="small muted" style="margin-bottom:8px">شماره‌های ۱ تا ۵ حضور هر روز است؛ روی هر روز بزنید تا «غایب» (قرمز) شود.</div>'}
       <div class="grid2">${col('A')}${col('B')}</div>`;
   }
 
@@ -170,10 +194,8 @@
   view.addEventListener('input', e => {
     const id = e.target.dataset.rename;
     if (!id) return;
-    for (const g of E.GROUPS) {
-      const p = state.groups[g].players.find(x => x.id === id);
-      if (p) p.name = e.target.value;
-    }
+    const p = E.findPerson(state, id);
+    if (p) p.name = e.target.value;
     save();
   });
   view.addEventListener('click', e => {
@@ -184,6 +206,31 @@
       if (j < 0 || j >= a.length) return;
       [a[i], a[j]] = [a[j], a[i]]; save(); render();
     };
+    if (b.dataset.abs) {
+      const [pid, d] = b.dataset.abs.split(':'); const day = +d;
+      state.absence = state.absence || {};
+      const a = state.absence[pid] || [];
+      state.absence[pid] = a.includes(day) ? a.filter(x => x !== day) : a.concat(day).sort();
+      if (!state.absence[pid].length) delete state.absence[pid];
+      save(); render(); return;
+    }
+    if (b.dataset.subadd) {
+      const [g, pid] = b.dataset.subadd.split(':');
+      const nm = (prompt('نام بازیکن جایگزین:') || '').trim(); if (!nm) return;
+      const day = parseInt(String(prompt('از کدام روز بازی می‌کند؟ (۱ تا ۵)', '3') || '').replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)), 10);
+      if (!(day >= 1 && day <= 5)) return;
+      const p = state.groups[g].players.find(x => x.id === pid);
+      p.sub = { id: g + uid(), name: nm, fromDay: day };
+      state.withdrawn = state.withdrawn || {}; state.withdrawn[pid] = day;
+      save(); render(); return;
+    }
+    if (b.dataset.subdel) {
+      const [g, i] = b.dataset.subdel.split(':');
+      const p = state.groups[g].players[+i];
+      if (!confirm('جایگزین ' + p.sub.name + ' حذف شود؟')) return;
+      if (state.withdrawn && state.withdrawn[p.id] === p.sub.fromDay) delete state.withdrawn[p.id];
+      delete p.sub; save(); render(); return;
+    }
     if (b.dataset.up) return mv(b.dataset.up, -1);
     if (b.dataset.down) return mv(b.dataset.down, 1);
     if (b.dataset.del) {
@@ -364,7 +411,7 @@
         <tbody>${rows.map((r, i) => {
           const pr = prefs[r.pid];
           const side = pr ? (pr.pref === 'drive' ? '<span class="side drive">راست</span>' : '<span class="side reves">چپ</span>') : '<span class="muted">—</span>';
-          return `<tr class="${i === 3 ? 'cut' : ''} ${i < 4 && r.score != null ? 'safe' : ''}"><td>${fa(i + 1)}</td><td class="nm">${name(r.pid)}</td>${r.days.map(v => `<td>${fmtScore(v)}</td>`).join('')}<td><b>${fmtScore(r.score)}</b></td><td>${side}</td></tr>`;
+          return `<tr class="${i === 3 ? 'cut' : ''} ${i < 4 && r.score != null ? 'safe' : ''}"><td>${fa(i + 1)}</td><td class="nm">${name(r.pid)}${r.withdrawn ? ' <span class="badge b-bad">انصراف</span>' : ''}</td>${r.days.map(v => `<td>${fmtScore(v)}</td>`).join('')}<td><b>${fmtScore(r.score)}</b></td><td>${side}</td></tr>`;
         }).join('')}</tbody></table></div>
 
       <h3>ساید راست در مقابل ساید چپ (روز ۱ و ۲)</h3>
@@ -458,6 +505,7 @@
           ${window.Sync && window.Sync.configured() ? '<button class="btn ghost" style="color:var(--red)" data-act="syncOff">قطع اتصال این دستگاه</button>' : ''}
         </div>
         <p class="small" id="syncText" style="margin:8px 0 0">${window.Sync ? window.Sync.status.text : ''}</p>
+        <label class="row small" style="margin-top:8px"><input type="checkbox" id="absZero" ${state.settings.absentZero ? 'checked' : ''}> روز غیبت با امتیاز صفر حساب شود (پیش‌فرض: حساب نمی‌شود و فقط روزهای حاضر میانگین گرفته می‌شود)</label>
         <label class="row small" style="margin-top:8px"><input type="checkbox" id="pubScores" ${state.settings.publicScores !== false ? 'checked' : ''}> نمایش امتیاز (۰ تا ۱۰۰) در صفحه‌ی بازیکنان</label>
       </div>
       <div class="card">
@@ -476,6 +524,13 @@
       </div>`;
   }
   view.addEventListener('change', e => {
+    if (e.target.dataset && e.target.dataset.wd) {
+      const pid = e.target.dataset.wd; const v = e.target.value;
+      state.withdrawn = state.withdrawn || {};
+      if (v) state.withdrawn[pid] = +v; else delete state.withdrawn[pid];
+      save(); render(); return;
+    }
+    if (e.target.id === 'absZero') { state.settings.absentZero = e.target.checked; save(); return; }
     if (e.target.id === 'pubScores') { state.settings.publicScores = e.target.checked; save(); return; }
     if (e.target.id === 'importFile') {
       const f = e.target.files[0]; if (!f) return;
@@ -548,7 +603,7 @@
     };
     const out = { generatedAt: new Date().toISOString(), groups: {}, days: {}, ranking: {}, day5: null };
     for (const g of E.GROUPS) {
-      out.groups[g] = state.groups[g].players.map(p => p.name);
+      out.groups[g] = E.people(state, g).filter(p => !(state.withdrawn || {})[p.id]).map(p => p.name);
       if (!E.groupInfo(state, g).ok) continue;
       out.days[g] = {};
       for (const d of [1, 2, 3, 4]) out.days[g][d] = E.dayMatches(state, g, d).map(mOut);

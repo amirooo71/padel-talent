@@ -14,6 +14,8 @@
       frozen: {},       // `${g}-d3-r${n}` -> round object (fixed once a result is entered)
       day4: { A: null, B: null },
       day5: null,
+      absence: {},      // pid -> [days absent]
+      withdrawn: {},    // pid -> first day not playing any more
       settings: { coachWeight: 0.5 }
     };
   }
@@ -21,17 +23,48 @@
   const isJoker = id => typeof id === 'string' && id.startsWith('J');
   const jokerId = tag => 'J' + tag;
 
+  // every person in a group: original players and substitutes
+  function people(state, g) {
+    const out = [];
+    state.groups[g].players.forEach(p => { out.push(p); if (p.sub) out.push(p.sub); });
+    return out;
+  }
+  function findPerson(state, id) {
+    for (const g of GROUPS) { const p = people(state, g).find(x => x.id === id); if (p) return p; }
+    return null;
+  }
   function playerName(state, id) {
-    if (isJoker(id)) return 'جوکر';
-    for (const g of GROUPS) {
-      const p = state.groups[g].players.find(x => x.id === id);
-      if (p) return p.name;
+    if (isJoker(id)) {
+      const i = id.indexOf('-');
+      if (i > 0) { const p = findPerson(state, id.slice(i + 1)); if (p) return 'جوکر (جای ' + p.name + ')'; }
+      return 'جوکر';
     }
-    return '?';
+    const p = findPerson(state, id);
+    return p ? p.name : '?';
   }
   function playerGroup(state, id) {
-    for (const g of GROUPS) if (state.groups[g].players.some(x => x.id === id)) return g;
+    for (const g of GROUPS) if (people(state, g).some(x => x.id === id)) return g;
     return null;
+  }
+
+  // ---------- attendance ----------
+  function isAbsent(state, pid, day) {
+    if (!pid || isJoker(pid)) return false;
+    const a = (state.absence || {})[pid];
+    if (a && a.includes(day)) return true;
+    const w = (state.withdrawn || {})[pid];
+    if (w && day >= w) return true;
+    const p = findPerson(state, pid);
+    if (p && p.fromDay && day < p.fromDay) return true;   // substitute not joined yet
+    return false;
+  }
+  // who actually plays a seeded place on a given day
+  function resolve(state, g, pid, day) {
+    if (!pid || isJoker(pid)) return pid;
+    const p = state.groups[g].players.find(x => x.id === pid);
+    let who = pid;
+    if (p && p.sub && day >= p.sub.fromDay) who = p.sub.id;
+    return isAbsent(state, who, day) ? 'J' + g + '-' + who : who;
   }
 
   function groupInfo(state, g) {
@@ -60,10 +93,11 @@
     table.forEach((rd, ri) => {
       let ms = rd.m.slice();
       if (ri % 2 === 1) ms = ms.slice().reverse(); // swap courts on even rounds
-      const rest = rd.rest.map(s => info.slots[s]);
+      const R = s => resolve(state, g, info.slots[s], day);
+      const rest = rd.rest.map(R);
       ms.forEach((m, ci) => {
-        let t1 = m[0].map(s => info.slots[s]);
-        let t2 = m[1].map(s => info.slots[s]);
+        let t1 = m[0].map(R);
+        let t2 = m[1].map(R);
         if (day === 2) { t1 = t1.slice().reverse(); t2 = t2.slice().reverse(); }
         out.push({ id: `${g}-d${day}-r${ri + 1}-c${ci + 1}`, g, day, round: ri + 1, court: ci + 1, t1, t2, rest, sided: true });
       });
@@ -121,7 +155,7 @@
     return rows;
   }
 
-  function realIds(state, g) { return state.groups[g].players.map(p => p.id); }
+  function realIds(state, g) { return people(state, g).map(p => p.id); }
 
   function dayMatches(state, g, day) {
     if (day === 1 || day === 2) return americano(state, g, day);
@@ -141,10 +175,15 @@
     const ids = realIds(state, g);
     const perDay = [];
     for (let d = 1; d <= upTo; d++) perDay.push(dayScores(state, g, d));
+    const zero = state.settings && state.settings.absentZero;
     const rows = ids.map((pid, est) => {
-      const days = perDay.map(t => (t.find(r => r.pid === pid) || {}).score ?? null);
+      const days = perDay.map((t, di) => {
+        const v = (t.find(r => r.pid === pid) || {}).score ?? null;
+        if (v == null && zero && isAbsent(state, pid, di + 1) && !(findPerson(state, pid) || {}).fromDay) return 0;
+        return v;
+      });
       const vals = days.filter(v => v != null);
-      return { pid, est, days, score: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null };
+      return { pid, est, days, score: vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null, withdrawn: !!(state.withdrawn || {})[pid] };
     });
     rows.sort((a, b) => {
       if (a.score == null && b.score == null) return a.est - b.est;
@@ -190,10 +229,12 @@
     if (!info.ok) return { matches: [], rounds: [], total: 0 };
     const n = info.n;
     const total = { 7: 7, 8: 7, 9: 9, 10: 10 }[n];
-    const base = ranking(state, g, 2).map(r => r.pid);
+    const active = Object.values(info.slots).map(pid => resolve(state, g, pid, 3));
+    const base = ranking(state, g, 2).map(r => r.pid).filter(p => active.includes(p));
+    const fillers = active.filter(isJoker);
     const baseIdx = Object.fromEntries(base.map((p, i) => [p, i]));
     const prefs = sidePrefs(state, g);
-    const restTable = AMERICANO[info.tableN].map(rd => rd.rest.map(s => info.slots[s]));
+    const restTable = AMERICANO[info.tableN].map(rd => rd.rest.map(s => resolve(state, g, info.slots[s], 3)));
     const pts = Object.fromEntries(base.map(p => [p, 0]));
     let prevPairs = new Set();
     const key = p => p.slice().sort().join('|');
@@ -205,8 +246,7 @@
       if (!round) {
         const order = base.slice().sort((x, y) => (pts[y] - pts[x]) || (baseIdx[x] - baseIdx[y]));
         const rest = restTable[r - 1] || [];
-        const playing = order.filter(p => !rest.includes(p));
-        if (info.joker) playing.push(jokerId(g));
+        const playing = order.filter(p => !rest.includes(p)).concat(fillers.filter(p => !rest.includes(p)));
         const rankNow = Object.fromEntries(order.map((p, i) => [p, i]));
         const ms = [];
         for (let c = 0; c < 2; c++) {
@@ -285,13 +325,16 @@
   function day4Suggest(state, g) {
     const info = groupInfo(state, g);
     if (!info.ok) return null;
-    const rank = ranking(state, g, 3).map(r => r.pid);
+    const active = new Set(state.groups[g].players.map(p => resolve(state, g, p.id, 4)).filter(x => !isJoker(x)));
+    const rank = ranking(state, g, 3).map(r => r.pid).filter(p => active.has(p));
     const rankIdx = Object.fromEntries(rank.map((p, i) => [p, i]));
     const prefs = sidePrefs(state, g);
     const ids = rank.slice();
-    const odd = ids.length % 2 === 1;
+    const target = ids.length <= 8 ? 8 : 10;
     const J = jokerId(g);
-    if (odd) ids.push(J);
+    let k = 0;
+    while (ids.length < target) ids.push(k++ === 0 ? J : J + '-x' + k);
+    const odd = ids.length !== rank.length;
     const ch = chemistry(state, g);
     const w = (a, b) => {
       if (isJoker(a) || isJoker(b)) return 0;
@@ -302,7 +345,7 @@
     // balanced pairs: 1+N, 2+N-1 ...
     const b2 = [];
     for (let i = 0; i < ids.length / 2; i++) b2.push([ids[i], ids[ids.length - 1 - i]]);
-    if (odd) {
+    if (odd && ids.length - rank.length === 1) {
       const jp1 = b1.find(p => p.includes(J)).find(x => x !== J);
       const k = b2.findIndex(p => p.includes(J));
       const jp2 = b2[k].find(x => x !== J);
@@ -321,7 +364,7 @@
     if (!d4) return [];
     const out = [];
     ['b1', 'b2'].forEach((bk, bi) => {
-      const pairs = d4[bk];
+      const pairs = d4[bk].map(pr => pr.map(pid => isJoker(pid) ? pid : (isAbsent(state, pid, 4) ? 'J' + g + '-' + pid : pid)));
       const table = PAIRS_RR[pairs.length];
       if (!table) return;
       table.forEach((rd, ri) => {
@@ -336,8 +379,10 @@
 
   // ---------- Day 5 ----------
   function day5Setup(state) {
-    const ra = ranking(state, 'A', 4).map(r => r.pid);
-    const rb = ranking(state, 'B', 4).map(r => r.pid);
+    const gone = pid => { const w = (state.withdrawn || {})[pid]; return w && w <= 5; };
+    const inPlay = pid => !gone(pid) && !(findPerson(state, pid) || {}).replacedBy;
+    const ra = ranking(state, 'A', 4).map(r => r.pid).filter(inPlay);
+    const rb = ranking(state, 'B', 4).map(r => r.pid).filter(inPlay);
     const aTop = ra.slice(0, 4), aLow = ra.slice(4), bTop = rb.slice(0, 4), bLow = rb.slice(4);
     const a = aLow.slice();
     if (a.length % 2 === 1) a.push(jokerId('X'));
@@ -354,9 +399,12 @@
     };
   }
 
-  function day5Matches(state) {
-    const d5 = state.day5;
-    if (!d5) return { cross: [], top: [], low: [] };
+  function day5Matches(stateIn) {
+    const state = stateIn;
+    const d5raw = state.day5;
+    if (!d5raw) return { cross: [], top: [], low: [] };
+    const A5 = pid => (isJoker(pid) || !isAbsent(state, pid, 5)) ? pid : 'J' + (playerGroup(state, pid) || 'X') + '-' + pid;
+    const d5 = { a: d5raw.a.map(A5), b: d5raw.b.map(A5), aTop: d5raw.aTop.map(A5), bLow: d5raw.bLow.map(A5) };
     const size = d5.a.length === 4 ? 8 : 10;
     const T = CROSS[size];
     const cross = [];
@@ -411,6 +459,6 @@
     };
   }
 
-  const api = { GROUPS, MIN_N, MAX_N, emptyState, isJoker, jokerId, playerName, playerGroup, groupInfo, isDone, americano, collect, scoreTable, dayMatches, dayScores, ranking, sidePrefs, assignSides, mexicano, freezeRound, chemistry, bestMatching, day4Suggest, day4Matches, day5Setup, day5Matches, day5Result };
+  const api = { people, findPerson, isAbsent, resolve, GROUPS, MIN_N, MAX_N, emptyState, isJoker, jokerId, playerName, playerGroup, groupInfo, isDone, americano, collect, scoreTable, dayMatches, dayScores, ranking, sidePrefs, assignSides, mexicano, freezeRound, chemistry, bestMatching, day4Suggest, day4Matches, day5Setup, day5Matches, day5Result };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);
