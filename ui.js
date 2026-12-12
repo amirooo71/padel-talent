@@ -188,6 +188,25 @@
     </div>`;
   }
 
+  function sideSel(p, g) {
+    const locked = Object.keys(state.results).some(k => k.startsWith(g + '-d1-') && E.isDone(state, k));
+    const v = p.side === 'R' || p.side === 'L' ? p.side : '';
+    const lbl = { '': 'هر دو', R: 'راست', L: 'چپ' };
+    if (locked) return `<span class="badge ${v ? 'b-blue' : 'b-gray'}" title="بعد از ثبت اولین نتیجه‌ی روز ۱ قفل می‌شود">ساید: ${lbl[v]}</span>`;
+    return `<select class="sidesel" data-side="${p.id}" title="ساید پیش‌فرض بازیکن">
+      <option value="" ${v === '' ? 'selected' : ''}>ساید: هر دو</option>
+      <option value="R" ${v === 'R' ? 'selected' : ''}>ساید: راست</option>
+      <option value="L" ${v === 'L' ? 'selected' : ''}>ساید: چپ</option></select>`;
+  }
+  view.addEventListener('change', e => {
+    const id = e.target.dataset.side;
+    if (!id) return;
+    const p = E.findPerson(state, id);
+    if (!p) return;
+    if (e.target.value) p.side = e.target.value; else delete p.side;
+    save();
+  });
+
   function viewPlayers() {
     const started = Object.keys(state.results).length > 0;
     const col = g => {
@@ -202,6 +221,7 @@
           <div class="row" style="width:100%;gap:8px;flex-wrap:nowrap">
             <span class="num">${fa(i + 1)}</span>
             <input value="${esc(p.name)}" data-rename="${p.id}">
+            ${sideSel(p, g)}
             ${(state.absence || {})[p.id] ? `<span class="badge b-gray">غایب روز ${((state.absence || {})[p.id]).map(fa).join('، ')}</span>` : ''}
             ${started ? '' : `<button class="iconbtn" data-up="${g}:${i}" title="بالا">▲</button>
             <button class="iconbtn" data-down="${g}:${i}" title="پایین">▼</button>
@@ -210,6 +230,7 @@
           ${attRow(p, g)}
           ${p.sub ? `<div class="subrow"><span class="badge b-blue">جایگزین از روز ${fa(p.sub.fromDay)}</span>
               <input value="${esc(p.sub.name)}" data-rename="${p.sub.id}">
+              ${sideSel(p.sub, g)}
               <button class="iconbtn" data-subdel="${g}:${i}" title="حذف جایگزین">✕</button></div>${attRow(p.sub, g)}` : ''}
         </li>`).join('')}</ol>
         ${started ? '' : `<form class="addrow" data-add="${g}">
@@ -301,7 +322,7 @@
     const min = { 8: 13, 9: 11, 10: 10 }[info.tableN];
     setTimerDefault(min);
     return `<h2>روز ${fa(day)} · آمریکانو · گروه ${group}</h2>
-      <p class="lead">هر بازیکن با همه (یا تقریباً همه) یک بار هم‌تیمی می‌شود. ${day === 1 ? 'سایدها طبق برچسب هر نفر.' : 'همان جفت‌های روز ۱ با سایدهای برعکس.'} </p>${ruleBox(day)}
+      <p class="lead">هر بازیکن با همه (یا تقریباً همه) یک بار هم‌تیمی می‌شود. ${day === 1 ? 'هر کس تا جای ممکن در ساید پیش‌فرض خودش (تب بازیکنان) بازی می‌کند؛ اگر هر دو هم‌تیمی یک ساید داشته باشند، یکی در ساید دیگر می‌رود.' : 'همان جفت‌های روز ۱ با سایدهای برعکس، تا هر کس ساید دوم را هم تجربه کند.'}</p>${ruleBox(day)}
       ${info.n === 7 ? jokerNote() : ''}
       <div class="card">${progress(ms)}</div>
       ${roundsHtml(ms)}`;
@@ -456,7 +477,8 @@
         <thead><tr><th>#</th><th style="text-align:right">بازیکن</th><th>روز ۱</th><th>روز ۲</th><th>روز ۳</th><th>روز ۴</th><th>کل</th><th>ساید بهتر</th></tr></thead>
         <tbody>${rows.map((r, i) => {
           const pr = prefs[r.pid];
-          const side = pr ? (pr.pref === 'drive' ? '<span class="side drive">راست</span>' : '<span class="side reves">چپ</span>') : '<span class="muted">—</span>';
+          const dec = E.declaredSide(state, r.pid);
+          const side = pr ? (pr.pref === 'drive' ? '<span class="side drive">راست</span>' : '<span class="side reves">چپ</span>') : dec ? `<span class="muted small">${dec === 'R' ? 'راست' : 'چپ'} (اعلامی)</span>` : '<span class="muted">—</span>';
           return `<tr class="${i === 3 ? 'cut' : ''} ${i < 4 && r.score != null ? 'safe' : ''}"><td>${fa(i + 1)}</td><td class="nm">${name(r.pid)}${r.withdrawn ? ' <span class="badge b-bad">انصراف</span>' : ''}</td>${r.days.map(v => `<td>${fmtScore(v)}</td>`).join('')}<td><b>${fmtScore(r.score)}</b></td><td>${side}</td></tr>`;
         }).join('')}</tbody></table></div>
 

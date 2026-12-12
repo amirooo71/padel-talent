@@ -102,8 +102,8 @@
         return who;
       };
       ms.forEach((m, ci) => {
-        let t1 = m[0].map(R).map(take);
-        let t2 = m[1].map(R).map(take);
+        let t1 = orientDeclared(state, m[0].map(R).map(take));
+        let t2 = orientDeclared(state, m[1].map(R).map(take));
         if (day === 2) { t1 = t1.slice().reverse(); t2 = t2.slice().reverse(); }
         out.push({ id: `${g}-d${day}-r${ri + 1}-c${ci + 1}`, g, day, round: ri + 1, court: ci + 1, t1, t2, rest: null, fill: fill.slice(), sided: true });
       });
@@ -216,6 +216,28 @@
     return out;
   }
 
+  // side the coach declared for a player: 'R' (right), 'L' (left) or null (both)
+  function declaredSide(state, pid) {
+    const p = findPerson(state, pid);
+    return p && (p.side === 'R' || p.side === 'L') ? p.side : null;
+  }
+  // put each player of a pair on the declared side when possible; [0] = right, [1] = left
+  function orientDeclared(state, pair) {
+    const [x, y] = pair;
+    const sx = declaredSide(state, x), sy = declaredSide(state, y);
+    const keep = (sx === 'R') + (sy === 'L'), swap = (sy === 'R') + (sx === 'L');
+    return swap > keep ? [y, x] : [x, y];
+  }
+  // measured preference (days 1-2) first, otherwise the declared side
+  function effPrefs(state, g) {
+    const m = sidePrefs(state, g), out = {};
+    for (const pid of realIds(state, g)) {
+      const d = declaredSide(state, pid);
+      out[pid] = m[pid] || (d ? { pref: d === 'R' ? 'drive' : 'reves', declared: true } : null);
+    }
+    return out;
+  }
+
   // returns [driveId, revesId]
   function assignSides(pair, prefs, rankIdx) {
     const [a, b] = pair;
@@ -241,7 +263,7 @@
     const base = ranking(state, g, 2).map(r => r.pid).filter(p => active.includes(p));
     const fillers = active.filter(isJoker);
     const baseIdx = Object.fromEntries(base.map((p, i) => [p, i]));
-    const prefs = sidePrefs(state, g);
+    const prefs = effPrefs(state, g);
     const restTable = AMERICANO[info.tableN].map(rd => rd.rest.map(s => resolve(state, g, info.slots[s], 3)));
     const pts = Object.fromEntries(base.map(p => [p, 0]));
     let prevPairs = new Set();
@@ -343,7 +365,7 @@
     const active = new Set(state.groups[g].players.map(p => resolve(state, g, p.id, 4)).filter(x => !isJoker(x)));
     const rank = ranking(state, g, 3).map(r => r.pid).filter(p => active.has(p));
     const rankIdx = Object.fromEntries(rank.map((p, i) => [p, i]));
-    const prefs = sidePrefs(state, g);
+    const prefs = effPrefs(state, g);
     const ids = rank.slice();
     const target = ids.length <= 8 ? 8 : 10;
     const J = jokerId(g);
@@ -474,6 +496,6 @@
     };
   }
 
-  const api = { people, findPerson, isAbsent, resolve, GROUPS, MIN_N, MAX_N, emptyState, isJoker, jokerId, playerName, playerGroup, groupInfo, isDone, americano, collect, scoreTable, dayMatches, dayScores, ranking, sidePrefs, assignSides, mexicano, freezeRound, chemistry, bestMatching, day4Suggest, day4Matches, day5Setup, day5Matches, day5Result };
+  const api = { people, findPerson, isAbsent, resolve, GROUPS, MIN_N, MAX_N, emptyState, isJoker, jokerId, playerName, playerGroup, groupInfo, isDone, americano, collect, scoreTable, dayMatches, dayScores, ranking, sidePrefs, effPrefs, declaredSide, assignSides, mexicano, freezeRound, chemistry, bestMatching, day4Suggest, day4Matches, day5Setup, day5Matches, day5Result };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

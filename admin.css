@@ -184,3 +184,4 @@ details.help.guide[open] > summary::before { content: "−"; }
 .rulebox { gap: 8px; align-items: center; background: #f6fbf8; border-color: #b9dcc9; }
 .match.badscore { background: var(--amber-soft); }
 .match.badscore .score input { border-color: var(--amber); }
+.sidesel { height: 30px; font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; background: #fff; flex: 0 0 auto; }
