@@ -37,7 +37,12 @@
     if (!r.length) return '<div class="card muted">هنوز رتبه‌بندی منتشر نشده است.</div>';
     return `<h2>رتبه‌بندی گروه ${group}</h2>
       <p class="lead">بر اساس نتیجه‌ی بازی‌ها و ارزیابی مربی در روز ۱ تا ۴. چهار نفر اول برای روز ۵ در گروه A می‌مانند.</p>
-      <div class="card"><ol class="rank-list">${r.map((n, i) => `<li class="${i < 4 ? 'safe' : ''} ${i === 3 ? 'cut' : ''}"><span class="n">${fa(i + 1)}</span>${nameHtml(n)}</li>`).join('')}</ol></div>`;
+      <div class="card"><ol class="rank-list">${r.map((x, i) => {
+        const n = typeof x === 'string' ? x : x.name;
+        const sc = typeof x === 'object' && x.score != null ? `<span class="pts">${fa(x.score)}</span>` : '';
+        const dd = typeof x === 'object' && x.days ? `<span class="dd">${x.days.map((v, k) => v == null ? '' : `ر${fa(k + 1)}: ${fa(v)}`).filter(Boolean).join(' · ')}</span>` : '';
+        return `<li class="${i < 4 ? 'safe' : ''} ${i === 3 ? 'cut' : ''}"><span class="n">${fa(i + 1)}</span><span class="who">${nameHtml(n)}${dd}</span>${sc}</li>`;
+      }).join('')}</ol>${typeof r[0] === 'object' ? '<p class="small muted" style="margin:8px 0 0">امتیاز از ۱۰۰؛ میانگین روزها. ر۱ یعنی روز ۱.</p>' : ''}</div>`;
   }
   function viewDay(d) {
     const ms = (data.days[group] || {})[d] || [];

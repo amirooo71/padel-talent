@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>استعدادیابی پدل · ادمین</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/Vazirmatn-font-face.css">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo">●</span>
+      <div>
+        <h1>استعدادیابی پدل</h1>
+        <small>مچ‌میکینگ ۵ روزه · گروه A و B</small>
+      </div>
+    </div>
+    <div class="timer" id="timer">
+      <input id="tMin" type="number" min="1" max="60" value="13" aria-label="دقیقه">
+      <span class="tLbl">دقیقه</span>
+      <span id="tDisp" class="tDisp">13:00</span>
+      <button id="tStart" class="btn small">شروع</button>
+      <button id="tReset" class="btn small ghost">صفر</button>
+      <span id="syncStatus" class="sync off"></span>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="help">راهنما</button>
+    <button data-tab="players">بازیکنان</button>
+    <button data-tab="d1">روز ۱</button>
+    <button data-tab="d2">روز ۲</button>
+    <button data-tab="d3">روز ۳</button>
+    <button data-tab="d4">روز ۴</button>
+    <button data-tab="rank">رتبه‌بندی</button>
+    <button data-tab="d5">روز ۵</button>
+    <button data-tab="data">پشتیبان</button>
+  </nav>
+
+  <div class="groupbar" id="groupbar">
+    <span>گروه:</span>
+    <button data-group="A">A</button>
+    <button data-group="B">B</button>
+  </div>
+
+  <main id="view"></main>
+
+  <script src="guide.js"></script>
+  <script src="schedules.js"></script>
+  <script src="engine.js"></script>
+  <script src="sync.js"></script>
+  <script src="ui.js"></script>
+</body>
+</html>
