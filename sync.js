@@ -117,6 +117,7 @@
 
   // ---------- sync loop ----------
   let prevSnap = null, joinFresh = false, busy = false, again = false, timer = null, status = { kind: 'off', text: '' };
+  let pubTimer = null;
   const listeners = [];
   function setStatus(kind, text) { status = { kind, text }; listeners.forEach(f => f(status)); }
   const configured = () => !!(cfg.token && cfg.pass);
@@ -167,6 +168,11 @@
         App.replaceState(merged);
         prevSnap = snapshot(merged);
         const when = merged.meta.publishedAt ? new Date(merged.meta.publishedAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : '—';
+        clearTimeout(pubTimer);
+        if (pubChanged && !due) {   // publish the waiting change automatically once the 6-minute window passes
+          const wait = Math.max(5000, PUBLISH_EVERY_MS - (Date.now() - merged.meta.publishedAt) + 3000);
+          pubTimer = setTimeout(() => sync(), wait);
+        }
         setStatus('ok', `همگام ✓ · آخرین انتشار برای بازیکنان: ${when}${pubChanged && !due ? ' (تغییرات تازه تا چند دقیقه‌ی دیگر منتشر می‌شود)' : ''}`);
         return;
       }
