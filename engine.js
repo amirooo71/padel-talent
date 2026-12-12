@@ -87,6 +87,7 @@
     const table = AMERICANO[info.tableN];
     const out = [];
     const fillCount = {};
+    const offSide = {};
     table.forEach((rd, ri) => {
       let ms = rd.m.slice();
       if (ri % 2 === 1) ms = ms.slice().reverse(); // swap courts on even rounds
@@ -102,8 +103,8 @@
         return who;
       };
       ms.forEach((m, ci) => {
-        let t1 = orientDeclared(state, m[0].map(R).map(take));
-        let t2 = orientDeclared(state, m[1].map(R).map(take));
+        let t1 = orientDeclared(state, m[0].map(R).map(take), offSide);
+        let t2 = orientDeclared(state, m[1].map(R).map(take), offSide);
         if (day === 2) { t1 = t1.slice().reverse(); t2 = t2.slice().reverse(); }
         out.push({ id: `${g}-d${day}-r${ri + 1}-c${ci + 1}`, g, day, round: ri + 1, court: ci + 1, t1, t2, rest: null, fill: fill.slice(), sided: true });
       });
@@ -229,9 +230,18 @@
     return p && (p.side === 'R' || p.side === 'L') ? p.side : null;
   }
   // put each player of a pair on the declared side when possible; [0] = right, [1] = left
-  function orientDeclared(state, pair) {
+  // off = running count of games each player has had to play off his declared side;
+  // when both partners declared the same side, the one who has been moved less often moves this time
+  function orientDeclared(state, pair, off) {
     const [x, y] = pair;
     const sx = declaredSide(state, x), sy = declaredSide(state, y);
+    if (sx && sx === sy && off) {
+      const ox = off[x] || 0, oy = off[y] || 0;
+      const mover = ox < oy ? x : oy < ox ? y : (Object.values(off).length % 2 ? x : y);
+      off[mover] = (off[mover] || 0) + 1;
+      const stay = mover === x ? y : x;
+      return sx === 'R' ? [stay, mover] : [mover, stay];
+    }
     const keep = (sx === 'R') + (sy === 'L'), swap = (sy === 'R') + (sx === 'L');
     return swap > keep ? [y, x] : [x, y];
   }
