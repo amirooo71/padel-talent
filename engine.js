@@ -34,11 +34,7 @@
     return null;
   }
   function playerName(state, id) {
-    if (isJoker(id)) {
-      const i = id.indexOf('-');
-      if (i > 0) { const p = findPerson(state, id.slice(i + 1)); if (p) return 'جوکر (جای ' + p.name + ')'; }
-      return 'جوکر';
-    }
+    if (isJoker(id)) return 'جوکر';
     const p = findPerson(state, id);
     return p ? p.name : '?';
   }
@@ -90,17 +86,28 @@
     if (!info.ok) return [];
     const table = AMERICANO[info.tableN];
     const out = [];
+    const fillCount = {};
     table.forEach((rd, ri) => {
       let ms = rd.m.slice();
       if (ri % 2 === 1) ms = ms.slice().reverse(); // swap courts on even rounds
       const R = s => resolve(state, g, info.slots[s], day);
-      const rest = rd.rest.map(R);
+      let rest = rd.rest.map(R).filter(x => !isJoker(x));   // absent players are not listed at all
+      const fill = [];
+      const take = id => {
+        if (!(isJoker(id) && id.includes('-')) || !rest.length) return id;   // only absence gaps
+        rest.sort((a, b) => (fillCount[a] || 0) - (fillCount[b] || 0));
+        const who = rest.shift();
+        fillCount[who] = (fillCount[who] || 0) + 1;
+        fill.push(who);
+        return who;
+      };
       ms.forEach((m, ci) => {
-        let t1 = m[0].map(R);
-        let t2 = m[1].map(R);
+        let t1 = m[0].map(R).map(take);
+        let t2 = m[1].map(R).map(take);
         if (day === 2) { t1 = t1.slice().reverse(); t2 = t2.slice().reverse(); }
-        out.push({ id: `${g}-d${day}-r${ri + 1}-c${ci + 1}`, g, day, round: ri + 1, court: ci + 1, t1, t2, rest, sided: true });
+        out.push({ id: `${g}-d${day}-r${ri + 1}-c${ci + 1}`, g, day, round: ri + 1, court: ci + 1, t1, t2, rest: null, fill: fill.slice(), sided: true });
       });
+      out.filter(x => x.round === ri + 1).forEach(x => { x.rest = rest.slice(); x.fill = fill.slice(); });
     });
     return out;
   }
@@ -116,10 +123,11 @@
       [[m.t1, d], [m.t2, -d]].forEach(([team, dd]) => {
         team.forEach((pid, idx) => {
           if (isJoker(pid)) return;
+          if (m.fill && m.fill.includes(pid)) return;   // stand-in from the rest bench
           const s = get(pid);
           s.n++; s.diff += dd;
           if (opts.bonus && m.bonus) s.bonus += m.bonus;
-          if (team.some(isJoker)) s.withJoker = true;
+          if (team.some(x => isJoker(x) || (m.fill && m.fill.includes(x)))) s.withJoker = true;
           const mk = r.marks && r.marks[pid];
           if (Number.isFinite(mk)) { s.mark += mk; s.markN++; }
           if (m.sided) {
@@ -246,7 +254,13 @@
       if (!round) {
         const order = base.slice().sort((x, y) => (pts[y] - pts[x]) || (baseIdx[x] - baseIdx[y]));
         const rest = restTable[r - 1] || [];
-        const playing = order.filter(p => !rest.includes(p)).concat(fillers.filter(p => !rest.includes(p)));
+        let bench = rest.filter(p => !isJoker(p));
+        const fill = [];
+        const gaps = fillers.filter(p => !rest.includes(p)).map(j => {
+          if (j.includes('-') && bench.length) { const w = bench.shift(); fill.push(w); return w; }
+          return j;
+        });
+        const playing = order.filter(p => !rest.includes(p)).concat(gaps);
         const rankNow = Object.fromEntries(order.map((p, i) => [p, i]));
         const ms = [];
         for (let c = 0; c < 2; c++) {
@@ -255,9 +269,9 @@
           if (prevPairs.has(key(A)) || prevPairs.has(key(B))) { A = [q[0], q[2]]; B = [q[1], q[3]]; }
           ms.push({ t1: assignSides(A, prefs, rankNow), t2: assignSides(B, prefs, rankNow), court: c + 1 });
         }
-        round = { ms, rest };
+        round = { ms, rest: bench, fill };
       }
-      const roundMatches = round.ms.map(x => ({ id: `${g}-d3-r${r}-c${x.court}`, g, day: 3, round: r, court: x.court, t1: x.t1, t2: x.t2, rest: round.rest, bonus: x.court === 1 ? 1 : 0, sided: true }));
+      const roundMatches = round.ms.map(x => ({ id: `${g}-d3-r${r}-c${x.court}`, g, day: 3, round: r, court: x.court, t1: x.t1, t2: x.t2, rest: (round.rest || []).filter(p => !isJoker(p)), fill: round.fill || [], bonus: x.court === 1 ? 1 : 0, sided: true }));
       rounds.push({ r, matches: roundMatches, frozen: !!state.frozen[fk], rest: round.rest, raw: round });
       matches.push(...roundMatches);
       const allDone = roundMatches.every(m => isDone(state, m.id));
@@ -265,8 +279,9 @@
       for (const m of roundMatches) {
         const res = state.results[m.id];
         const d = res.s1 - res.s2;
-        m.t1.forEach(p => { if (!isJoker(p)) pts[p] += d + m.bonus; });
-        m.t2.forEach(p => { if (!isJoker(p)) pts[p] += -d + m.bonus; });
+        const counts = p => !isJoker(p) && !(m.fill || []).includes(p) && p in pts;
+        m.t1.forEach(p => { if (counts(p)) pts[p] += d + m.bonus; });
+        m.t2.forEach(p => { if (counts(p)) pts[p] += -d + m.bonus; });
       }
       prevPairs = new Set(roundMatches.flatMap(m => [key(m.t1), key(m.t2)]));
     }
@@ -368,7 +383,7 @@
       const table = PAIRS_RR[pairs.length];
       if (!table) return;
       table.forEach((rd, ri) => {
-        const rest = rd.rest.flatMap(i => pairs[i]);
+        const rest = rd.rest.flatMap(i => pairs[i]).filter(x => !isJoker(x));
         rd.m.forEach((m, ci) => {
           out.push({ id: `${g}-d4-b${bi + 1}-r${ri + 1}-c${ci + 1}`, g, day: 4, block: bi + 1, round: ri + 1, court: ci + 1, t1: pairs[m[0]], t2: pairs[m[1]], rest, sided: true });
         });
@@ -411,12 +426,12 @@
     ['p1', 'p2'].forEach((pk, pi) => {
       T[pk].forEach((rd, ri) => {
         const e = expandCross(rd, d5.a, d5.b);
-        e.m.forEach((m, ci) => cross.push({ id: `X-p${pi + 1}-r${ri + 1}-c${ci + 1}`, day: 5, part: pi + 1, round: ri + 1, court: ci + 1, t1: m[0], t2: m[1], rest: e.rest }));
+        e.m.forEach((m, ci) => cross.push({ id: `X-p${pi + 1}-r${ri + 1}-c${ci + 1}`, day: 5, part: pi + 1, round: ri + 1, court: ci + 1, t1: m[0], t2: m[1], rest: e.rest.filter(x => !isJoker(x)) }));
       });
     });
     const fromIdx = (tbl, ids, prefix, court) => {
       const out = [];
-      tbl.forEach((rd, ri) => rd.m.forEach(m => out.push({ id: `${prefix}-r${ri + 1}`, day: 5, round: ri + 1, court, t1: m[0].map(i => ids[i]), t2: m[1].map(i => ids[i]), rest: rd.rest.map(i => ids[i]) })));
+      tbl.forEach((rd, ri) => rd.m.forEach(m => out.push({ id: `${prefix}-r${ri + 1}`, day: 5, round: ri + 1, court, t1: m[0].map(i => ids[i]), t2: m[1].map(i => ids[i]), rest: rd.rest.map(i => ids[i]).filter(x => !isJoker(x)) })));
       return out;
     };
     const top = fromIdx(QUAD, d5.aTop, 'T', 3);

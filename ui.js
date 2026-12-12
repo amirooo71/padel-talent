@@ -50,7 +50,8 @@
     const r = state.results[m.id] || {};
     const mk = r.marks && r.marks[pid];
     const sideTag = m.sided ? (idx === 0 ? '<span class="side drive">راست</span>' : '<span class="side reves">چپ</span>') : '';
-    const markSel = E.isJoker(pid) ? '' :
+    const standIn = (m.fill || []).includes(pid);
+    const markSel = (E.isJoker(pid) || standIn) ? (standIn ? '<span class="badge b-warn" title="از نیمکت استراحت جای غایب بازی می‌کند؛ این بازی برایش حساب نمی‌شود">جانشین</span>' : '') :
       `<select class="mark" data-mid="${m.id}" data-pid="${pid}" title="نمره‌ی مربی">
         <option value="">نمره</option>${[1, 2, 3, 4, 5].map(v => `<option value="${v}" title="${window.GUIDE.markLabels[v]}" ${mk === v ? 'selected' : ''}>${fa(v)}</option>`).join('')}
       </select>`;
@@ -595,7 +596,8 @@
     const nm = id => E.playerName(state, id);
     const mOut = m => {
       const r = state.results[m.id] || {};
-      const o = { round: m.round, court: m.court, t1: m.t1.map(nm), t2: m.t2.map(nm), rest: (m.rest || []).map(nm), sided: !!m.sided };
+      const nmf = id => nm(id) + ((m.fill || []).includes(id) ? ' (جانشین)' : '');
+      const o = { round: m.round, court: m.court, t1: m.t1.map(nmf), t2: m.t2.map(nmf), rest: (m.rest || []).map(nm), sided: !!m.sided };
       if (m.block) o.block = m.block;
       if (m.part) o.part = m.part;
       if (E.isDone(state, m.id)) { o.s1 = r.s1; o.s2 = r.s2; }
