@@ -91,7 +91,7 @@
     const mk = r.marks && r.marks[pid];
     const sideTag = m.sided ? (idx === 0 ? '<span class="side drive">راست</span>' : '<span class="side reves">چپ</span>') : '';
     const standIn = (m.fill || []).includes(pid);
-    const markSel = (E.isJoker(pid) || standIn) ? (standIn ? '<span class="badge b-warn" title="از نیمکت استراحت جای غایب بازی می‌کند؛ این بازی برایش حساب نمی‌شود">جانشین</span>' : '') :
+    const markSel = E.isJoker(pid) ? '' : (standIn ? '<span class="badge b-warn" title="از نیمکت استراحت جای غایب بازی می‌کند؛ نتیجه‌ی این بازی برایش حساب نمی‌شود ولی نمره‌ی مربی حساب می‌شود">جانشین</span>' : '') +
       `<select class="mark" data-mid="${m.id}" data-pid="${pid}" title="نمره‌ی مربی">
         <option value="">نمره</option>${[1, 2, 3, 4, 5].map(v => `<option value="${v}" title="${window.GUIDE.markLabels[v]}" ${mk === v ? 'selected' : ''}>${fa(v)}</option>`).join('')}
       </select>`;

@@ -123,7 +123,14 @@
       [[m.t1, d], [m.t2, -d]].forEach(([team, dd]) => {
         team.forEach((pid, idx) => {
           if (isJoker(pid)) return;
-          if (m.fill && m.fill.includes(pid)) return;   // stand-in from the rest bench
+          if (m.fill && m.fill.includes(pid)) {   // stand-in from the rest bench: game result not counted, coach mark is
+            const mk0 = r.marks && r.marks[pid];
+            if (Number.isFinite(mk0)) {
+              const s0 = get(pid); s0.mark += mk0; s0.markN++;
+              if (m.sided) { const sd = idx === 0 ? s0.drive : s0.reves; sd.mark += mk0; sd.markN++; }
+            }
+            return;
+          }
           const s = get(pid);
           s.n++; s.diff += dd;
           if (opts.bonus && m.bonus) s.bonus += m.bonus;
