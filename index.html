@@ -21,6 +21,12 @@
     .rank-list .dd { font-size: 11.5px; color: var(--muted); }
     .rank-list .pts { font-weight: 800; font-size: 18px; color: var(--accent); }
     .card .rank-list li + li { }
+    .about h3 { color: var(--accent); margin: 16px 0 6px; }
+    .about h3:first-child { margin-top: 0; }
+    .about ul { padding-inline-start: 20px; margin: 4px 0; }
+    .about li { margin-bottom: 6px; line-height: 1.9; }
+    .roster { list-style: none; margin: 0; padding: 0; columns: 2; }
+    .roster li { padding: 5px 0; border-bottom: 1px solid var(--line); break-inside: avoid; }
   </style>
 </head>
 <body>
@@ -31,6 +37,8 @@
     </div>
   </header>
   <nav class="tabs" id="tabs">
+    <button data-tab="about">توضیحات</button>
+    <button data-tab="players">بازیکنان</button>
     <button data-tab="rank">رتبه‌بندی</button>
     <button data-tab="1">روز ۱</button>
     <button data-tab="2">روز ۲</button>
