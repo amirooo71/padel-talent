@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>برنامه و نتایج استعدادیابی پدل</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/vazirmatn@33.0.3/Vazirmatn-font-face.css">
+  <link rel="stylesheet" href="style.css">
+  <style>
+    .updated { color: #a9c4b5; font-size: 12px; }
+    .rank-list { list-style: none; margin: 0; padding: 0; }
+    .rank-list li { display: flex; gap: 10px; align-items: center; padding: 8px 4px; border-bottom: 1px solid var(--line); }
+    .rank-list li .n { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #eef1ee; font-weight: 700; }
+    .rank-list li.safe .n { background: var(--accent); color: #fff; }
+    .rank-list li.cut { border-bottom: 2px solid var(--accent); }
+    .score .res { font-size: 22px; font-weight: 800; min-width: 28px; text-align: center; }
+    .score .res.na { color: var(--muted); font-size: 14px; font-weight: 400; }
+    .find { width: 100%; padding: 8px 12px; border: 1px solid var(--line); border-radius: 10px; margin-bottom: 10px; }
+    .me { background: #fff7d6; border-radius: 6px; padding: 0 4px; }
+  </style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="logo">●</span>
+      <div><h1>استعدادیابی پدل</h1><small id="upd" class="updated"></small></div>
+    </div>
+  </header>
+  <nav class="tabs" id="tabs">
+    <button data-tab="rank">رتبه‌بندی</button>
+    <button data-tab="1">روز ۱</button>
+    <button data-tab="2">روز ۲</button>
+    <button data-tab="3">روز ۳</button>
+    <button data-tab="4">روز ۴</button>
+    <button data-tab="5">روز ۵</button>
+  </nav>
+  <div class="groupbar" id="groupbar"><span>گروه:</span><button data-group="A">A</button><button data-group="B">B</button></div>
+  <main id="view"><div class="card muted">در حال بارگذاری…</div></main>
+  <script src="view.js"></script>
+</body>
+</html>
