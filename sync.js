@@ -173,7 +173,7 @@
       setStatus('error', 'تداخل با ادمین دیگر؛ دوباره تلاش می‌شود');
       again = true;
     } catch (e) {
-      const t = e.status === 401 ? 'کلید گیت‌هاب نامعتبر است' : e.status === 403 ? 'کلید گیت‌هاب اجازه‌ی نوشتن ندارد' : 'اتصال برقرار نشد؛ تغییرات روی همین دستگاه ذخیره است';
+      const t = e.status === 401 ? `کلید گیت‌هاب را گیت‌هاب نپذیرفت (${cfg.token.length} کاراکتر، شروع: ${cfg.token.slice(0, 15)}…). کلید را دوباره کامل کپی کنید یا کلید تازه بسازید.` : e.status === 403 ? 'کلید گیت‌هاب اجازه‌ی نوشتن ندارد' : 'اتصال برقرار نشد؛ تغییرات روی همین دستگاه ذخیره است';
       setStatus('error', t);
     } finally {
       busy = false;
@@ -182,8 +182,13 @@
   }
 
   function configure(token, pass) {
+    const clean = String(token || '').replace(/[^A-Za-z0-9_]/g, '');
+    if (!/^(github_pat_|ghp_)/.test(clean) || clean.length < 40) {
+      setStatus('error', `کلید ناقص است (${clean.length} کاراکتر). کلید کامل با github_pat_ شروع می‌شود و حدود ۹۳ کاراکتر است؛ دوباره کامل کپی کنید.`);
+      return Promise.resolve();
+    }
     const wasConfigured = configured();
-    cfg = { token: (token || '').trim(), pass: pass || '' };
+    cfg = { token: clean, pass: pass || '' };
     saveCfg();
     if (!wasConfigured) joinFresh = true;   // a new device takes the shared data as is
     return sync({ publish: true });
