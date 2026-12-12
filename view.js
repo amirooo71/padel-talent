@@ -44,17 +44,24 @@
         return `<li class="${i < 4 ? 'safe' : ''} ${i === 3 ? 'cut' : ''}"><span class="n">${fa(i + 1)}</span><span class="who">${nameHtml(n)}${dd}</span>${sc}</li>`;
       }).join('')}</ol>${typeof r[0] === 'object' ? '<p class="small muted" style="margin:8px 0 0">امتیاز از ۱۰۰؛ میانگین روزها. ر۱ یعنی روز ۱.</p>' : ''}</div>`;
   }
+  function ruleLine(d) {
+    const r = data && data.rules && data.rules[d];
+    if (!r) return '';
+    const t = r.mode === 'fixed' ? `هر بازی دقیقاً ${fa(r.n)} گیم` : `اولین تیمی که به ${fa(r.n)} گیم برسد`;
+    return `<div class="note"><b>قانون بازی این روز:</b> ${t} · امتیاز طلایی در ۴۰–۴۰</div>`;
+  }
   function viewDay(d) {
     const ms = (data.days[group] || {})[d] || [];
     if (!ms.length) return '<div class="card muted">برنامه‌ی این روز هنوز منتشر نشده است.</div>';
     const titles = { 1: 'آمریکانو', 2: 'آمریکانو (سایدهای برعکس)', 3: 'مکزیکانو', 4: 'جفت‌های ثابت' };
-    return `<h2>روز ${fa(d)} · ${titles[d]} · گروه ${group}</h2>${d === 3 ? '<p class="lead">دورهای روز ۳ بعد از هر دور بر اساس نتیجه‌ها چیده می‌شوند.</p>' : ''}${byRound(ms)}`;
+    return `<h2>روز ${fa(d)} · ${titles[d]} · گروه ${group}</h2>${ruleLine(d)}${d === 3 ? '<p class="lead">دورهای روز ۳ بعد از هر دور بر اساس نتیجه‌ها چیده می‌شوند.</p>' : ''}${byRound(ms)}`;
   }
   function viewDay5() {
     const d = data.day5;
     if (!d) return '<div class="card muted">برنامه‌ی روز ۵ هنوز منتشر نشده است.</div>';
     const ol = (ns) => `<ol>${ns.map(n => `<li>${nameHtml(n)}${d.up.includes(n) ? ' <span class="up">▲</span>' : ''}${d.down.includes(n) ? ' <span class="down">▼</span>' : ''}</li>`).join('')}</ol>`;
     return `<h2>روز ۵ · مسابقه‌ی جابه‌جایی</h2>
+      ${ruleLine(5)}
       <p class="lead">رتبه‌ی ۵ به بعد گروه A و ۴ نفر اول گروه B رقابت می‌کنند. ۴ نفر اول این جمع در گروه A قرار می‌گیرند. در تساوی، بازیکن A جایش را حفظ می‌کند.</p>
       ${d.done ? `<div class="verdict"><div class="card"><b>گروه A جدید</b>${ol(d.newA)}</div><div class="card"><b>گروه B جدید</b>${ol(d.newB)}</div></div>` : '<div class="note">نتیجه‌ی نهایی بعد از پایان همه‌ی بازی‌های جابه‌جایی اعلام می‌شود.</div>'}
       <h3>زمین ۱ و ۲ · گروه مقابل گروه</h3>${byRound(d.cross.filter(m => m.part === 1))}
@@ -75,7 +82,7 @@
       </ul>
       <h3>برنامه‌ی ۵ روز</h3>
       <ul>
-        <li><b>روز ۱:</b> آمریکانو؛ بازی با هم‌تیمی‌های چرخشی. هر بازی زمان‌دار است و بدون ادونتیج.</li>
+        <li><b>روز ۱:</b> آمریکانو؛ بازی با هم‌تیمی‌های چرخشی. تعداد گیم هر بازی را مربی برای هر روز اعلام می‌کند (بالای برنامه‌ی همان روز نوشته شده) و در ۴۰–۴۰ امتیاز طلایی است.</li>
         <li><b>روز ۲:</b> همان برنامه‌ی روز ۱ با سایدهای برعکس؛ تا هر کس در هر دو ساید دیده شود.</li>
         <li><b>روز ۳:</b> مکزیکانو؛ هر دور بر اساس رتبه‌ی همان لحظه چیده می‌شود تا با حریف هم‌سطح بازی کنید. بازی در زمین ۱ (زمین قوی‌ترها) یک امتیاز اضافه دارد.</li>
         <li><b>روز ۴:</b> جفت‌های ثابت؛ یک بار با هماهنگ‌ترین ترکیب‌ها و یک بار با جفت‌های متعادل (قوی‌تر کنار ضعیف‌تر).</li>

@@ -45,6 +45,46 @@
     const b = e.target.closest('button[data-group]'); if (b) setGroup(b.dataset.group);
   });
 
+  // ---------- game rule per day ----------
+  function rule(day) {
+    const g = (state.settings.games || {})[day] || {};
+    return { mode: g.mode || 'first', n: g.n || 4 };
+  }
+  function ruleText(day) {
+    const r = rule(day);
+    return r.mode === 'first' ? `اولین تیمی که به ${fa(r.n)} گیم برسد برنده است` : `هر بازی دقیقاً ${fa(r.n)} گیم انجام می‌شود (مثلاً ${fa(r.n)}–۰ یا ${fa(Math.ceil(r.n / 2))}–${fa(Math.floor(r.n / 2))})`;
+  }
+  function scoreOk(day, a, b) {
+    if (!Number.isFinite(a) || !Number.isFinite(b)) return true;
+    const r = rule(day);
+    return r.mode === 'first' ? (Math.max(a, b) === r.n && Math.min(a, b) < r.n) : (a + b === r.n);
+  }
+  function ruleBox(day) {
+    const r = rule(day);
+    return `<div class="card rulebox row">
+      <b>قانون بازی روز ${fa(day)}:</b>
+      <select data-rule-mode="${day}" class="mini" style="height:30px;font-size:14px">
+        <option value="first" ${r.mode === 'first' ? 'selected' : ''}>اولین تیم به</option>
+        <option value="fixed" ${r.mode === 'fixed' ? 'selected' : ''}>تعداد ثابت</option>
+      </select>
+      <input type="number" min="1" max="9" value="${r.n}" data-rule-n="${day}" style="width:56px;height:30px;text-align:center;border:1px solid var(--line);border-radius:8px">
+      <span>گیم</span>
+      <span class="small muted">· ${ruleText(day)} · امتیاز طلایی در ۴۰–۴۰</span>
+    </div>`;
+  }
+  view.addEventListener('change', e => {
+    const t = e.target;
+    if (t.dataset.ruleMode || t.dataset.ruleN) {
+      const day = t.dataset.ruleMode || t.dataset.ruleN;
+      state.settings.games = state.settings.games || {};
+      const cur = rule(day);
+      if (t.dataset.ruleMode) cur.mode = t.value;
+      else { const v = parseInt(String(t.value).replace(/[۰-۹]/g, c => FA.indexOf(c)), 10); if (v >= 1 && v <= 9) cur.n = v; }
+      state.settings.games[day] = cur;
+      save(); const y = window.scrollY; render(); window.scrollTo(0, y);
+    }
+  });
+
   // ---------- match rendering ----------
   function plHtml(pid, idx, m) {
     const r = state.results[m.id] || {};
@@ -61,7 +101,8 @@
     const r = state.results[m.id] || {};
     const done = E.isDone(state, m.id);
     const cls = done ? (r.s1 > r.s2 ? 'win1' : r.s2 > r.s1 ? 'win2' : '') : '';
-    return `<div class="match ${cls}" data-match="${m.id}">
+    const bad = done && m.day && !scoreOk(m.day, r.s1, r.s2);
+    return `<div class="match ${cls} ${bad ? 'badscore' : ''}" data-match="${m.id}">
       <div class="court">زمین<b>${fa(courtLabel || m.court)}</b></div>
       <div class="team t1">${m.t1.map((p, i) => plHtml(p, i, m)).join('')}</div>
       <div class="score">
@@ -117,6 +158,8 @@
       const done = E.isDone(state, mid);
       card.classList.toggle('win1', done && r.s1 > r.s2);
       card.classList.toggle('win2', done && r.s2 > r.s1);
+      const dm = mid.match(/-d(\d)-/) || (/^[XTL]-/.test(mid) ? [0, '5'] : null);
+      card.classList.toggle('badscore', !!(done && dm && !scoreOk(+dm[1], r.s1, r.s2)));
     }
     // re-render only when a round becomes complete (Mexicano next round, ranks, verdicts)
     const sec = t.closest('.round');
@@ -135,11 +178,11 @@
     const chips = [1, 2, 3, 4, 5].map(d => {
       const off = d < from || (wd && d >= wd);
       const a = abs.includes(d);
-      return `<button class="chip ${off ? 'off' : a ? 'abs' : 'ok'}" ${off ? 'disabled' : ''} data-abs="${p.id}:${d}" title="روز ${fa(d)}: ${a ? 'غایب' : 'حاضر'}">${fa(d)}</button>`;
+      return `<button class="chip ${off ? 'off' : a ? 'abs' : ''}" ${off ? 'disabled' : ''} data-abs="${p.id}:${d}" title="${a ? 'غایب در روز ' + fa(d) + ' — برای حاضر کردن بزنید' : 'برای ثبت غیبت در روز ' + fa(d) + ' بزنید'}">${a ? 'غایب ' : ''}${fa(d)}</button>`;
     }).join('');
     const isOrig = !p.fromDay;
     const hasSub = isOrig && state.groups[g].players.find(x => x.id === p.id && x.sub);
-    return `<div class="att"><span class="small muted">حضور:</span>${chips}
+    return `<div class="att"><span class="small muted">غیبت در روز:</span>${chips}
       <select class="mini" data-wd="${p.id}"><option value="">بازی می‌کند</option>${[1, 2, 3, 4, 5].filter(d => d >= from).map(d => `<option value="${d}" ${wd === d ? 'selected' : ''}>انصراف از روز ${fa(d)}</option>`).join('')}</select>
       ${isOrig && !hasSub ? `<button class="btn small light" data-subadd="${g}:${p.id}">جایگزین</button>` : ''}
     </div>`;
@@ -159,6 +202,7 @@
           <div class="row" style="width:100%;gap:8px;flex-wrap:nowrap">
             <span class="num">${fa(i + 1)}</span>
             <input value="${esc(p.name)}" data-rename="${p.id}">
+            ${(state.absence || {})[p.id] ? `<span class="badge b-gray">غایب روز ${((state.absence || {})[p.id]).map(fa).join('، ')}</span>` : ''}
             ${started ? '' : `<button class="iconbtn" data-up="${g}:${i}" title="بالا">▲</button>
             <button class="iconbtn" data-down="${g}:${i}" title="پایین">▼</button>
             <button class="iconbtn" data-del="${g}:${i}" title="حذف">✕</button>`}
@@ -177,7 +221,7 @@
     const anyRes = Object.keys(state.results).length > 0;
     return `<h2>بازیکنان</h2>
       <p class="lead">هر گروه ۷ تا ۱۰ نفر. اگر تعداد فرد باشد، برنامه خودش «جوکر» (کمک‌مربی یا اسپارینگ هم‌سطح وسط گروه) اضافه می‌کند. امتیاز جوکر در رتبه‌بندی حساب نمی‌شود.</p>
-      ${anyRes ? '<div class="note">برنامه شروع شده؛ ترتیب و تعداد قفل است. برای تغییر اسم کافی است همان‌جا بنویسید. برای کسی که یک روز نمی‌آید روی شماره‌ی آن روز بزنید (قرمز = غایب)؛ جوکر جایش بازی می‌کند و آن روز در میانگینش حساب نمی‌شود. برای کسی که دیگر نمی‌آید «انصراف از روز…» را انتخاب کنید و اگر کسی جایش آمد «جایگزین» را بزنید.</div>' : '<div class="small muted" style="margin-bottom:8px">شماره‌های ۱ تا ۵ حضور هر روز است؛ روی هر روز بزنید تا «غایب» (قرمز) شود.</div>'}
+      ${anyRes ? '<div class="note">برنامه شروع شده؛ ترتیب و تعداد قفل است. برای تغییر اسم کافی است همان‌جا بنویسید. برای کسی که یک روز نمی‌آید، در ردیف «غیبت در روز» روی شماره‌ی آن روز بزنید تا «غایب» شود؛ اسمش آن روز در جدول نمی‌آید و یک نفر از نیمکت استراحت (یا جوکر) جایش بازی می‌کند. برای کسی که دیگر نمی‌آید «انصراف از روز…» و اگر کسی جایش آمد «جایگزین» را بزنید.</div>' : '<div class="small muted" style="margin-bottom:8px">در ردیف «غیبت در روز» روی شماره‌ی هر روز بزنید تا آن روز «غایب» ثبت شود؛ دوباره بزنید تا برگردد.</div>'}
       <div class="grid2">${col('A')}${col('B')}</div>`;
   }
 
@@ -257,7 +301,7 @@
     const min = { 8: 13, 9: 11, 10: 10 }[info.tableN];
     setTimerDefault(min);
     return `<h2>روز ${fa(day)} · آمریکانو · گروه ${group}</h2>
-      <p class="lead">هر بازیکن با همه (یا تقریباً همه) یک بار هم‌تیمی می‌شود. ${day === 1 ? 'سایدها طبق برچسب هر نفر.' : 'همان جفت‌های روز ۱ با سایدهای برعکس.'} هر دور ${fa(min)} دقیقه، بازی زمان‌دار و بدون ادونتیج.</p>
+      <p class="lead">هر بازیکن با همه (یا تقریباً همه) یک بار هم‌تیمی می‌شود. ${day === 1 ? 'سایدها طبق برچسب هر نفر.' : 'همان جفت‌های روز ۱ با سایدهای برعکس.'} </p>${ruleBox(day)}
       ${info.n === 7 ? jokerNote() : ''}
       <div class="card">${progress(ms)}</div>
       ${roundsHtml(ms)}`;
@@ -274,6 +318,7 @@
     return `<h2>روز ۳ · مکزیکانو · گروه ${group}</h2>
       <p class="lead">هر دور بر اساس رتبه‌ی لحظه‌ای چیده می‌شود: زمین ۱ نفرات ۱+۴ مقابل ۲+۳، زمین ۲ نفرات ۵+۸ مقابل ۶+۷. بازی در زمین ۱ برای هر نفر ۱ امتیاز اضافه دارد. دور بعد وقتی نتیجه‌ی دور فعلی کامل شد ظاهر می‌شود. ساید هر نفر بر اساس ساید بهترش در روز ۱ و ۲ پیشنهاد شده.</p>
       ${info.n === 7 ? jokerNote() : ''}
+      ${ruleBox(3)}
       <div class="grid2">
         <div class="card">${fa(Math.min(mx.rounds.length, mx.total))} از ${fa(mx.total)} دور ${finished ? '<span class="badge b-ok">تمام شد</span>' : ''}
           <div class="progress"><i style="width:${Math.round((finished ? mx.total : mx.rounds.length - 1) / mx.total * 100)}%"></i></div></div>
@@ -311,7 +356,7 @@
     const pairsN = d4.b1.length;
     setTimerDefault(pairsN === 4 ? 16 : 10);
     return `<h2>روز ۴ · جفت‌های ثابت · گروه ${group}</h2>
-      <p class="lead">دو بلوک، هر بلوک یک دوره‌ی کامل بین جفت‌ها. ${pairsN === 4 ? 'هر دور ۱۶ دقیقه.' : 'هر دور ۱۰ دقیقه و در هر دور یک جفت استراحت می‌کند.'} نمره‌ی مربی برای هم‌تیمی جوکر ۷۰٪ وزن می‌گیرد.</p>
+      <p class="lead">دو بلوک، هر بلوک یک دوره‌ی کامل بین جفت‌ها. ${pairsN === 4 ? '' : 'در هر دور یک جفت استراحت می‌کند. '}نمره‌ی مربی برای هم‌تیمی جوکر ۷۰٪ وزن می‌گیرد.</p>${ruleBox(4)}
       <div class="card">${progress(ms)}<div class="row" style="margin-top:8px"><button class="btn small ghost" style="color:var(--red)" data-act="reset4">ویرایش جفت‌ها (نتایج روز ۴ پاک می‌شود)</button></div></div>
       ${roundsHtml(ms, { keyFn: m => m.block + '-' + m.round, titleFn: m => `بلوک ${fa(m.block)} · دور ${fa(m.round)}` })}`;
   }
@@ -465,7 +510,7 @@
       }).join('')}</tbody></table></div>`;
     const ol = ids => `<ol>${ids.map(id => `<li>${name(id)}${res.movedUp.includes(id) ? ' <span class="up">▲</span>' : ''}${res.movedDown.includes(id) ? ' <span class="down">▼</span>' : ''}</li>`).join('')}</ol>`;
     return `<h2>روز ۵ · مسابقه‌ی جابه‌جایی</h2>
-      <p class="lead">زمین ۱ و ۲: بخش اول «گروه مقابل گروه» (${fa(m1)} دقیقه)، بخش دوم «جفت‌های مختلط» (${fa(m2)} دقیقه) که در آن هر بازیکن B با هر بازیکن A یک بار هم‌تیمی می‌شود. زمین ۳ و ۴ هم‌زمان: هر بازی ۳۰ دقیقه${d.low.length === 6 ? ' (زمین ۴ شش نفره: هر دور ۱۵ دقیقه)' : ''}.</p>
+      <p class="lead">زمین ۱ و ۲: بخش اول «گروه مقابل گروه»، بخش دوم «جفت‌های مختلط» که در آن هر بازیکن B با هر بازیکن A یک بار هم‌تیمی می‌شود. زمین ۳ و ۴ هم‌زمان بازی می‌کنند.</p>${ruleBox(5)}
       <div class="card">${progress(all)}<div class="row" style="margin-top:8px"><button class="btn small ghost" style="color:var(--red)" data-act="reset5">باز کردن قفل روز ۵ (نتایج روز ۵ پاک می‌شود)</button></div></div>
       <h3>جدول جابه‌جایی ${res.done ? '<span class="badge b-ok">نهایی</span>' : '<span class="badge b-warn">در جریان</span>'}</h3>
       ${crossTable}
@@ -571,6 +616,7 @@
     } catch (e) { /* ignore */ }
   }
   function setTimerDefault(min) {
+    return;
     if (tRun || tUserSet) return;
     tMin.value = min; tLeft = min * 60; tShow();
   }
@@ -603,7 +649,8 @@
       if (E.isDone(state, m.id)) { o.s1 = r.s1; o.s2 = r.s2; }
       return o;
     };
-    const out = { generatedAt: new Date().toISOString(), groups: {}, days: {}, ranking: {}, day5: null };
+    const out = { generatedAt: new Date().toISOString(), groups: {}, days: {}, ranking: {}, day5: null, rules: {} };
+    [1, 2, 3, 4, 5].forEach(d => { out.rules[d] = rule(d); });
     for (const g of E.GROUPS) {
       out.groups[g] = E.people(state, g).filter(p => !(state.withdrawn || {})[p.id]).map(p => p.name);
       if (!E.groupInfo(state, g).ok) continue;
@@ -684,5 +731,6 @@
     window.Sync.init();
   }
   tShow();
+  document.getElementById('timer').style.display = 'none';   // game-based format: no round timer
   render();
 })();
