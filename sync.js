@@ -116,7 +116,7 @@
   }
 
   // ---------- sync loop ----------
-  let prevSnap = null, joinFresh = false, busy = false, again = false, timer = null, status = { kind: 'off', text: '' };
+  let prevSnap = null, joinFresh = false, overwrite = false, busy = false, again = false, timer = null, status = { kind: 'off', text: '' };
   let pubTimer = null;
   const listeners = [];
   function setStatus(kind, text) { status = { kind, text }; listeners.forEach(f => f(status)); }
@@ -148,8 +148,19 @@
           catch (e) { setStatus('error', 'رمز تیم اشتباه است؛ چیزی ارسال نشد'); return; }
         }
         const local = App.state;
-        const merged = remote ? (joinFresh ? clone(remote) : merge(local, remote)) : clone(local);
-        joinFresh = false;
+        let merged;
+        if (overwrite) {   // this device's data replaces what is on the server
+          merged = clone(local);
+          const now = Date.now();
+          merged._ts = {};
+          paths(merged).forEach(p => { merged._ts[p] = { t: now }; });
+          if (remote) {   // remove what only the server had
+            const keep = new Set(paths(merged));
+            paths(remote).forEach(p => { if (!keep.has(p)) merged._ts[p] = { t: now, del: true }; });
+            merged.meta = Object.assign({}, remote.meta, { publishedKey: null });
+          }
+        } else merged = remote ? (joinFresh ? clone(remote) : merge(local, remote)) : clone(local);
+        joinFresh = false; overwrite = false;
         merged.meta = merged.meta || {};
         const due = opts.publish || !merged.meta.publishedAt || Date.now() - merged.meta.publishedAt > PUBLISH_EVERY_MS;
         const pub = JSON.stringify(App.buildPublic(merged));
@@ -187,7 +198,7 @@
     }
   }
 
-  function configure(token, pass) {
+  function configure(token, pass, opts = {}) {
     const clean = String(token || '').replace(/[^A-Za-z0-9_]/g, '');
     if (!/^(github_pat_|ghp_)/.test(clean) || clean.length < 40) {
       setStatus('error', `کلید ناقص است (${clean.length} کاراکتر). کلید کامل با github_pat_ شروع می‌شود و حدود ۹۳ کاراکتر است؛ دوباره کامل کپی کنید.`);
@@ -196,7 +207,8 @@
     const wasConfigured = configured();
     cfg = { token: clean, pass: pass || '' };
     saveCfg();
-    if (!wasConfigured) joinFresh = true;   // a new device takes the shared data as is
+    if (opts.overwrite) overwrite = true;
+    else if (!wasConfigured) joinFresh = true;   // a new device takes the shared data as is
     return sync({ publish: true });
   }
   function disconnect() { cfg = {}; saveCfg(); setStatus('off', 'همگام‌سازی خاموش است'); }

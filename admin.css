@@ -185,3 +185,74 @@ details.help.guide[open] > summary::before { content: "−"; }
 .match.badscore { background: var(--amber-soft); }
 .match.badscore .score input { border-color: var(--amber); }
 .sidesel { height: 30px; font: inherit; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; padding: 0 6px; background: #fff; flex: 0 0 auto; }
+.wdl { white-space: nowrap; }
+.wdl .w { color: var(--green, #0e7a4f); }
+.wdl .l { color: #c0392b; }
+.pos { color: #0e7a4f; font-weight: 600; }
+.neg { color: #c0392b; font-weight: 600; }
+.swapside { display: inline-block; align-self: flex-start; width: auto; margin: 4px 0 0; padding: 1px 8px; font: inherit; font-size: 11px; color: var(--muted, #6b7a72); background: transparent; border: 1px dashed #c9d6ce; border-radius: 6px; cursor: pointer; }
+.swapside:hover { color: #0e7a4f; border-color: #0e7a4f; }
+/* ---------- ranking table ---------- */
+.rankwrap { background: var(--card); border: 1px solid var(--line); border-radius: 14px; overflow-x: auto; margin-bottom: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.03); }
+table.rank { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 860px; }
+table.rank th { position: sticky; top: 0; z-index: 2; background: #f6f8f6; color: var(--muted); font-size: 12px; font-weight: 600; padding: 10px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.rank td { padding: 11px 8px; border-bottom: 1px solid #eef1ee; vertical-align: middle; background: var(--card); }
+table.rank tbody tr:hover td { background: #fafcfa; }
+table.rank tbody tr:last-child td { border-bottom: 0; }
+table.rank .c-rk { width: 44px; position: sticky; right: 0; z-index: 1; }
+table.rank .c-nm { text-align: right; font-weight: 700; white-space: nowrap; position: sticky; right: 44px; z-index: 1; }
+table.rank th.c-rk, table.rank th.c-nm { z-index: 3; }
+table.rank tr.safe td.c-nm::before { content: none; }
+.rk { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 50%; background: #eef1ee; color: var(--muted); font-weight: 700; font-size: 13px; }
+tr.safe .rk { background: var(--accent); color: #fff; }
+table.rank td.dy { color: #4b564f; font-size: 14px; min-width: 48px; }
+table.rank th:nth-child(8), table.rank td.dy:nth-child(8) { border-right: 1px solid #eef1ee; }
+table.rank .c-tot { min-width: 82px; }
+table.rank .c-tot b { font-size: 18px; color: var(--ink); }
+.bar { display: block; height: 4px; background: #eef1ee; border-radius: 4px; margin: 4px auto 0; width: 60px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); border-radius: 4px; margin-right: 0; }
+tr.cutline td { padding: 0; border-bottom: 0; background: transparent !important; position: relative; height: 18px; text-align: right; }
+tr.cutline td::before { content: ""; position: absolute; inset: 50% 0 auto 0; border-top: 2px dashed var(--accent); }
+tr.cutline span { position: sticky; right: 14px; display: inline-block; z-index: 1; background: var(--card); color: var(--accent); font-size: 11px; font-weight: 700; padding: 0 8px; }
+.wdl { display: inline-flex; gap: 4px; white-space: nowrap; }
+.pill { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.pill.w { background: var(--accent-soft); color: var(--accent); }
+.pill.l { background: var(--red-soft); color: var(--red); }
+.pill.d { background: #eef1ee; color: var(--muted); }
+.side.ghost { background: transparent; border: 1px dashed #c9d2cc; color: var(--muted); }
+.stat { display: flex; flex-direction: column; align-items: center; gap: 2px; white-space: nowrap; }
+.stat b { font-size: 15px; }
+.stat small { font-size: 11px; color: var(--muted); }
+.ranknote { max-width: 860px; line-height: 1.9; }
+/* ---------- printable ranking ---------- */
+.rankhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+#printArea { display: none; }
+@media print {
+  @page { size: A4; margin: 16mm 14mm; }
+  body.printing > *:not(#printArea) { display: none !important; }
+  body.printing { background: #fff; }
+  body.printing #printArea { display: block; font-family: "IRANSansX", Vazirmatn, Tahoma, sans-serif; color: #17201b; direction: rtl; }
+  #printArea header { text-align: center; margin-bottom: 6mm; padding-bottom: 4mm; border-bottom: 2px solid #0e7a4f; }
+  #printArea h1 { font-size: 22pt; font-weight: 800; margin: 0 0 2mm; }
+  #printArea header p { margin: 0; color: #66716a; font-size: 11pt; }
+  #printArea .pr-group { margin-bottom: 6mm; }
+  #printArea tr { break-inside: avoid; }
+  #printArea h2 { break-after: avoid; }
+  #printArea h2 { font-size: 15pt; font-weight: 700; margin: 0 0 3mm; color: #0e7a4f; }
+  #printArea table { width: 100%; border-collapse: collapse; font-size: 12pt; }
+  #printArea th { background: #eef4f0 !important; color: #3d4a42; font-weight: 700; padding: 2.6mm 3mm; border-bottom: 1.5px solid #0e7a4f; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #printArea td { padding: 2.4mm 3mm; border-bottom: 1px solid #e1e6e2; text-align: center; font-weight: 500; }
+  #printArea th:first-child, #printArea td:first-child { width: 18mm; }
+  #printArea th:last-child, #printArea td:last-child { width: 28mm; }
+  #printArea .pr-nm { text-align: right; font-weight: 600; }
+  #printArea tr.hi td { background: #f2f9f5 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #printArea tr.hi td:first-child { color: #0e7a4f; font-weight: 800; }
+  #printArea td:last-child { font-weight: 700; font-size: 13pt; }
+  #printArea footer { margin-top: 5mm; text-align: center; color: #8a958e; font-size: 9pt; }
+}
+.tierroles { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.tierrole { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 10px; padding: 4px 8px; background: #fff; font-size: 13px; }
+.tierrole.elite { border-color: #9fd3b8; background: #f2faf6; }
+.tierrole.seat { border-color: #e7c27e; background: #fdf6e8; }
+.tierrole.chall { border-color: #c9d2cc; }
+.tierrole select { font: inherit; font-size: 12px; border: 1px solid var(--line); border-radius: 6px; }

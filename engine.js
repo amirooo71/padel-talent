@@ -63,8 +63,14 @@
     return isAbsent(state, who, day) ? 'J' + g + '-' + who : who;
   }
 
-  function groupInfo(state, g) {
-    const ps = state.groups[g].players;
+  // with a day, players absent for that whole day (and with no substitute) are left out,
+  // so the day runs on the table for the players actually there (e.g. 9 with one absent -> 8-player table)
+  function groupInfo(state, g, day) {
+    let ps = state.groups[g].players;
+    if (day) {
+      const here = ps.filter(p => !isJoker(resolve(state, g, p.id, day)));
+      if (here.length < ps.length && here.length >= MIN_N) ps = here;
+    }
     const n = ps.length;
     if (n < MIN_N || n > MAX_N) return { n, ok: false };
     const tableN = n === 7 ? 8 : n;
@@ -82,7 +88,7 @@
 
   // ---------- Day 1 & 2: Americano ----------
   function americano(state, g, day) {
-    const info = groupInfo(state, g);
+    const info = groupInfo(state, g, day);
     if (!info.ok) return [];
     const table = AMERICANO[info.tableN];
     const out = [];
@@ -103,10 +109,23 @@
         return who;
       };
       ms.forEach((m, ci) => {
-        let t1 = orientDeclared(state, m[0].map(R).map(take), offSide);
-        let t2 = orientDeclared(state, m[1].map(R).map(take), offSide);
-        if (day === 2) { t1 = t1.slice().reverse(); t2 = t2.slice().reverse(); }
-        out.push({ id: `${g}-d${day}-r${ri + 1}-c${ci + 1}`, g, day, round: ri + 1, court: ci + 1, t1, t2, rest: null, fill: fill.slice(), sided: true });
+        const mid = `${g}-d${day}-r${ri + 1}-c${ci + 1}`;
+        const raw1 = m[0].map(R).map(take), raw2 = m[1].map(R).map(take);
+        const fr = state.results[mid] && state.results[mid].o;   // sides as actually played (saved with the result)
+        const same = (a, b) => a && b && a.length === b.length && a.slice().sort().join() === b.slice().sort().join();
+        let t1, t2;
+        if (fr && same(fr.t1, raw1) && same(fr.t2, raw2)) {
+          t1 = fr.t1.slice(); t2 = fr.t2.slice();
+          if (day === 1) [t1, t2].forEach(t => t.forEach((pid, idx) => {   // keep the off-side counter honest
+            const d = declaredSide(state, pid);
+            if (d && (d === 'R') !== (idx === 0)) offSide[pid] = (offSide[pid] || 0) + 1;
+          }));
+        } else {
+          t1 = orientDeclared(state, raw1, offSide);
+          t2 = orientDeclared(state, raw2, offSide);
+          if (day === 2) { t1 = t1.slice().reverse(); t2 = t2.slice().reverse(); }
+        }
+        out.push({ id: mid, g, day, round: ri + 1, court: ci + 1, t1, t2, rest: null, fill: fill.slice(), sided: true });
       });
       out.filter(x => x.round === ri + 1).forEach(x => { x.rest = rest.slice(); x.fill = fill.slice(); });
     });
@@ -116,7 +135,7 @@
   // ---------- statistics ----------
   function collect(state, matches, opts = {}) {
     const st = {};
-    const get = id => st[id] || (st[id] = { n: 0, diff: 0, bonus: 0, mark: 0, markN: 0, drive: { n: 0, diff: 0, mark: 0, markN: 0 }, reves: { n: 0, diff: 0, mark: 0, markN: 0 }, withJoker: false });
+    const get = id => st[id] || (st[id] = { n: 0, diff: 0, w: 0, d: 0, l: 0, bonus: 0, mark: 0, markN: 0, drive: { n: 0, diff: 0, mark: 0, markN: 0 }, reves: { n: 0, diff: 0, mark: 0, markN: 0 }, withJoker: false });
     for (const m of matches) {
       if (!isDone(state, m.id)) continue;
       const r = state.results[m.id];
@@ -134,7 +153,9 @@
           }
           const s = get(pid);
           s.n++; s.diff += dd;
+          if (dd > 0) s.w++; else if (dd < 0) s.l++; else s.d++;
           if (opts.bonus && m.bonus) s.bonus += m.bonus;
+          if (opts.bonus && m.chBonus && team === m.t2 && dd > 0) s.bonus += m.chBonus;
           if (team.some(x => isJoker(x) || (m.fill && m.fill.includes(x)))) s.withJoker = true;
           const mk = r.marks && r.marks[pid];
           if (Number.isFinite(mk)) { s.mark += mk; s.markN++; }
@@ -174,6 +195,9 @@
   function realIds(state, g) { return people(state, g).map(p => p.id); }
 
   function dayMatches(state, g, day) {
+    if (ladderMode(state, g, day)) return mexicano(state, g, day).matches;
+    if (tierMode(state, g, day)) return tiered(state, g, day).matches;
+    if (anchorMode(state, g, day)) return anchorDay(state, g, day).matches;
     if (day === 1 || day === 2) return americano(state, g, day);
     if (day === 3) return mexicano(state, g).matches;
     if (day === 4) return day4Matches(state, g);
@@ -182,7 +206,7 @@
 
   function dayScores(state, g, day) {
     const ms = dayMatches(state, g, day);
-    const st = collect(state, ms, { bonus: day === 3 });
+    const st = collect(state, ms, { bonus: day === 3 || ladderMode(state, g, day) || tierMode(state, g, day) || anchorMode(state, g, day) });
     return scoreTable(state, realIds(state, g), st, { jokerBoost: day === 4 });
   }
 
@@ -211,8 +235,8 @@
   }
 
   // ---------- side preference (from days 1-2) ----------
-  function sidePrefs(state, g) {
-    const st = collect(state, americano(state, g, 1).concat(americano(state, g, 2)));
+  function sidePrefs(state, g, days = [1, 2]) {
+    const st = collect(state, days.flatMap(d => dayMatches(state, g, d)));
     const out = {};
     for (const pid of realIds(state, g)) {
       const s = st[pid];
@@ -246,8 +270,8 @@
     return swap > keep ? [y, x] : [x, y];
   }
   // measured preference (days 1-2) first, otherwise the declared side
-  function effPrefs(state, g) {
-    const m = sidePrefs(state, g), out = {};
+  function effPrefs(state, g, days) {
+    const m = sidePrefs(state, g, days), out = {};
     for (const pid of realIds(state, g)) {
       const d = declaredSide(state, pid);
       out[pid] = m[pid] || (d ? { pref: d === 'R' ? 'drive' : 'reves', declared: true } : null);
@@ -271,24 +295,133 @@
   }
 
   // ---------- Day 3: Mexicano ----------
-  function mexicano(state, g) {
-    const info = groupInfo(state, g);
-    if (!info.ok) return { matches: [], rounds: [], total: 0 };
+  // day 3 always; day 2 too when the group's day-2 mode is 'ladder'
+  function dayMode(state, g, day) {
+    return day === 2 ? (((state.settings.dayMode || {})[g] || {})[2] || 'americano') : null;
+  }
+  function ladderMode(state, g, day) { return dayMode(state, g, day) === 'ladder'; }
+  function tierMode(state, g, day) { return dayMode(state, g, day) === 'tiered'; }
+  function anchorMode(state, g, day) { return dayMode(state, g, day) === 'anchor'; }
+
+  // ---------- Day 2 option: 4 fixed top players + a fixed challenger with rotating partners ----------
+  // every round both courts are "top pair vs challengers": court 1 = top pair vs anchor + rotating partner,
+  // court 2 = the other top pair vs two of the remaining subs; one sub rests (with 4 subs).
+  // A challenger team that beats a top pair gets +1 for each of its players.
+  const ANCHOR_PAIRINGS = [[[0, 1], [2, 3]], [[0, 2], [1, 3]], [[0, 3], [1, 2]]];
+  function anchorConfig(state, g, day = 2) {
+    const c = (state.settings.anchor || {})[`${g}-d${day}`];
+    if (!c || !c.top || c.top.length !== 4 || !c.anchor || !c.subs || c.subs.length < 3 || c.subs.length > 4) return null;
+    return c;
+  }
+  function anchorDay(state, g, day = 2) {
+    const c = anchorConfig(state, g, day);
+    if (!c) return { matches: [], total: 8, error: 'config' };
+    const prefs = effPrefs(state, g, [1]);
+    const rk = Object.fromEntries(ranking(state, g, day - 1).map((r, i) => [r.pid, i]));
+    const subs = c.subs, k = subs.length, matches = [];
+    for (let r = 1; r <= 8; r++) {
+      const pr = ANCHOR_PAIRINGS[(r - 1) % 3];
+      const flip = Math.floor((r - 1) / 3) % 2 === 1;
+      const topA = (flip ? pr[1] : pr[0]).map(i => c.top[i]), topB = (flip ? pr[0] : pr[1]).map(i => c.top[i]);
+      const mate = subs[(r - 1) % k];
+      const rest = k === 4 ? [subs[r % k]] : [];
+      const c2 = subs.filter(p => p !== mate && !rest.includes(p)).slice(0, 2);
+      const mk = (court, top, ch) => ({ id: `${g}-d${day}-r${r}-c${court}`, g, day, round: r, court, t1: assignSides(top, prefs, rk), t2: assignSides(ch, prefs, rk), rest, fill: [], bonus: 0, chBonus: 1, sided: true });
+      matches.push(mk(1, topA, [c.anchor, mate]));
+      if (c2.length === 2) matches.push(mk(2, topB, c2));
+    }
+    return { matches, total: 8, cfg: c };
+  }
+
+  // ---------- Day 2 option: top group + border seat ----------
+  // top six = 5 fixed players + the border-seat holder; court 1 is always 4 of the top six,
+  // court 2 = the 2 top players not on court 1, each partnered with a challenger.
+  // After rounds 3 and 6 the seat holder and the best challenger (this day's score, no court bonus) may swap.
+  const TIER_OFF = [[1, 4], [0, 5], [2, 3], [0, 4], [1, 5], [0, 2], [3, 4], [2, 5], [1, 3]];
+  const TIER_CHECKS = [3, 6];
+  function tierConfig(state, g, day = 2) {
+    const cfg = (state.settings.tier || {})[`${g}-d${day}`];
+    if (!cfg || !cfg.elite || cfg.elite.length !== 5 || !cfg.seat || !cfg.challengers || cfg.challengers.length < 2 || cfg.challengers.length > 4) return null;
+    return cfg;
+  }
+  function tiered(state, g, day = 2) {
+    const cfg = tierConfig(state, g, day);
+    if (!cfg) return { matches: [], rounds: [], total: 9, swaps: [], error: 'config' };
+    const elite = cfg.elite.slice();
+    let seat = cfg.seat, chall = cfg.challengers.slice();
+    const prefs = effPrefs(state, g, [1]);
+    const rk = Object.fromEntries(ranking(state, g, day - 1).map((r, i) => [r.pid, i]));
+    const key = p => p.slice().sort().join('|');
+    const partnered = {};
+    const rounds = [], matches = [], swaps = [];
+    for (let r = 1; r <= 9; r++) {
+      const fk = `${g}-d${day}-r${r}`;
+      let round = state.frozen[fk];
+      if (!round) {
+        const top = elite.concat([seat]);
+        const offIdx = TIER_OFF[r - 1];
+        const off = offIdx.map(i => top[i]);
+        const on = top.filter(p => !off.includes(p));
+        // court 1: choose the split of the four with the fewest repeated partnerships
+        const splits = [[[on[0], on[1]], [on[2], on[3]]], [[on[0], on[2]], [on[1], on[3]]], [[on[0], on[3]], [on[1], on[2]]]];
+        splits.sort((a, b) => ((partnered[key(a[0])] || 0) + (partnered[key(a[1])] || 0)) - ((partnered[key(b[0])] || 0) + (partnered[key(b[1])] || 0)));
+        const [A, B] = splits[0];
+        // court 2: challengers take turns resting
+        const restC = chall.length === 3 ? [chall[(r - 1) % 3]] : [];
+        const playC = chall.filter(p => !restC.includes(p));
+        const c2 = playC.length >= 2 ? (r % 2 ? [[off[0], playC[0]], [off[1], playC[1]]] : [[off[0], playC[1]], [off[1], playC[0]]]) : null;
+        const ms = [{ t1: assignSides(A, prefs, rk), t2: assignSides(B, prefs, rk), court: 1 }];
+        if (c2) ms.push({ t1: assignSides(c2[0], prefs, rk), t2: assignSides(c2[1], prefs, rk), court: 2 });
+        round = { ms, rest: restC.concat(playC.slice(2)), seat };
+      }
+      round.ms.forEach(x => { partnered[key(x.t1)] = (partnered[key(x.t1)] || 0) + 1; partnered[key(x.t2)] = (partnered[key(x.t2)] || 0) + 1; });
+      const roundMatches = round.ms.map(x => ({ id: `${g}-d${day}-r${r}-c${x.court}`, g, day, round: r, court: x.court, t1: x.t1, t2: x.t2, rest: round.rest || [], fill: [], bonus: x.court === 1 ? 1 : 0, sided: true }));
+      rounds.push({ r, matches: roundMatches, frozen: !!state.frozen[fk], raw: round, seat: round.seat });
+      matches.push(...roundMatches);
+      if (!roundMatches.every(m => isDone(state, m.id))) break;
+      if (TIER_CHECKS.includes(r)) {
+        const st = collect(state, matches);   // no court bonus: fair comparison
+        const ids = [seat].concat(chall);
+        const sc = Object.fromEntries(scoreTable(state, ids, st, { coachWeight: state.settings.coachWeight }).map(x => [x.pid, x.score]));
+        const best = chall.filter(p => sc[p] != null).sort((a, b) => sc[b] - sc[a])[0];
+        const swapped = best && sc[seat] != null && sc[best] > sc[seat];
+        swaps.push({ after: r, holder: seat, best, holderScore: sc[seat], bestScore: best ? sc[best] : null, swapped });
+        if (swapped) { chall = chall.map(p => p === best ? seat : p); seat = best; }
+      }
+    }
+    return { matches, rounds, total: 9, swaps, seat, chall, elite };
+  }
+  function freezeTierRound(state, g, r, day = 2) {
+    const fk = `${g}-d${day}-r${r}`;
+    if (state.frozen[fk]) return;
+    const t = tiered(state, g, day);
+    const rd = t.rounds.find(x => x.r === r);
+    if (rd) state.frozen[fk] = rd.raw;
+  }
+  function mexicano(state, g, day = 3) {
+    const info = groupInfo(state, g, day);
+    if (!info.ok) return { matches: [], rounds: [], total: 0, pts: {} };
     const n = info.n;
     const total = { 7: 7, 8: 7, 9: 9, 10: 10 }[n];
-    const active = Object.values(info.slots).map(pid => resolve(state, g, pid, 3));
-    const base = ranking(state, g, 2).map(r => r.pid).filter(p => active.includes(p));
+    const active = Object.values(info.slots).map(pid => resolve(state, g, pid, day));
+    const base = ranking(state, g, day - 1).map(r => r.pid).filter(p => active.includes(p));
+    // coach can place a player at a chosen starting position (e.g. someone who missed the previous day)
+    const seeds = ((state.settings.seedAt || {})[`${g}-d${day}`]) || {};
+    Object.entries(seeds).sort((a, b) => a[1] - b[1]).forEach(([pid, pos]) => {
+      const i = base.indexOf(pid); if (i < 0) return;
+      base.splice(i, 1); base.splice(Math.min(Math.max(pos - 1, 0), base.length), 0, pid);
+    });
     const fillers = active.filter(isJoker);
     const baseIdx = Object.fromEntries(base.map((p, i) => [p, i]));
-    const prefs = effPrefs(state, g);
-    const restTable = AMERICANO[info.tableN].map(rd => rd.rest.map(s => resolve(state, g, info.slots[s], 3)));
+    const prefs = effPrefs(state, g, day === 2 ? [1] : [1, 2]);
+    const restTable = AMERICANO[info.tableN].map(rd => rd.rest.map(s => resolve(state, g, info.slots[s], day)));
     const pts = Object.fromEntries(base.map(p => [p, 0]));
     let prevPairs = new Set();
     const key = p => p.slice().sort().join('|');
     const rounds = [], matches = [];
 
     for (let r = 1; r <= total; r++) {
-      const fk = `${g}-d3-r${r}`;
+      const fk = `${g}-d${day}-r${r}`;
       let round = state.frozen[fk];
       if (!round) {
         const order = base.slice().sort((x, y) => (pts[y] - pts[x]) || (baseIdx[x] - baseIdx[y]));
@@ -310,7 +443,7 @@
         }
         round = { ms, rest: bench, fill };
       }
-      const roundMatches = round.ms.map(x => ({ id: `${g}-d3-r${r}-c${x.court}`, g, day: 3, round: r, court: x.court, t1: x.t1, t2: x.t2, rest: (round.rest || []).filter(p => !isJoker(p)), fill: round.fill || [], bonus: x.court === 1 ? 1 : 0, sided: true }));
+      const roundMatches = round.ms.map(x => ({ id: `${g}-d${day}-r${r}-c${x.court}`, g, day, round: r, court: x.court, t1: x.t1, t2: x.t2, rest: (round.rest || []).filter(p => !isJoker(p)), fill: round.fill || [], bonus: x.court === 1 ? 1 : 0, sided: true }));
       rounds.push({ r, matches: roundMatches, frozen: !!state.frozen[fk], rest: round.rest, raw: round });
       matches.push(...roundMatches);
       const allDone = roundMatches.every(m => isDone(state, m.id));
@@ -328,10 +461,10 @@
   }
 
   // freeze a day-3 round when a result is entered
-  function freezeRound(state, g, r) {
-    const fk = `${g}-d3-r${r}`;
+  function freezeRound(state, g, r, day = 3) {
+    const fk = `${g}-d${day}-r${r}`;
     if (state.frozen[fk]) return;
-    const mx = mexicano(state, g);
+    const mx = mexicano(state, g, day);
     const rd = mx.rounds.find(x => x.r === r);
     if (rd) state.frozen[fk] = rd.raw;
   }
@@ -513,6 +646,6 @@
     };
   }
 
-  const api = { people, findPerson, isAbsent, resolve, GROUPS, MIN_N, MAX_N, emptyState, isJoker, jokerId, playerName, playerGroup, groupInfo, isDone, americano, collect, scoreTable, dayMatches, dayScores, ranking, sidePrefs, effPrefs, declaredSide, assignSides, mexicano, freezeRound, chemistry, bestMatching, day4Suggest, day4Matches, day5Setup, day5Matches, day5Result };
+  const api = { people, findPerson, isAbsent, resolve, GROUPS, MIN_N, MAX_N, emptyState, isJoker, jokerId, playerName, playerGroup, groupInfo, isDone, americano, collect, scoreTable, dayMatches, dayScores, ladderMode, tierMode, anchorMode, anchorDay, anchorConfig, dayMode, tiered, tierConfig, freezeTierRound, ranking, sidePrefs, effPrefs, declaredSide, assignSides, mexicano, freezeRound, chemistry, bestMatching, day4Suggest, day4Matches, day5Setup, day5Matches, day5Result };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

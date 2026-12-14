@@ -17,6 +17,7 @@
   }
   function persist() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+    if (window.Db) window.Db.changed();
   }
   function save() {
     if (window.Sync) window.Sync.changed(); else persist();
@@ -85,6 +86,42 @@
     }
   });
 
+  // ---------- sides as actually played (days 1-2) ----------
+  function sidedMatch(mid) {
+    const mm = /^([AB])-d([12])-/.exec(mid);
+    if (!mm || E.dayMode(state, mm[1], +mm[2]) && E.dayMode(state, mm[1], +mm[2]) !== 'americano') return null;
+    return E.americano(state, mm[1], +mm[2]).find(x => x.id === mid);
+  }
+  function freezeOrient(mid) {
+    const r = state.results[mid];
+    if (!r || r.o) return;
+    const m = sidedMatch(mid);
+    if (m) r.o = { t1: m.t1.slice(), t2: m.t2.slice() };
+  }
+  function freezeAllOrient() {
+    let changed = false;
+    ['A', 'B'].forEach(g => [1, 2].forEach(d => {
+      if (!E.groupInfo(state, g).ok || (d === 2 && E.dayMode(state, g, 2) !== 'americano')) return;
+      E.americano(state, g, d).forEach(m => {
+        const r = state.results[m.id];
+        if (r && !r.o && (E.isDone(state, m.id) || (r.marks && Object.keys(r.marks).length))) { r.o = { t1: m.t1.slice(), t2: m.t2.slice() }; changed = true; }
+      });
+    }));
+    return changed;
+  }
+  view.addEventListener('click', e => {
+    const b = e.target.closest('[data-swap]');
+    if (!b) return;
+    const [mid, ti] = b.dataset.swap.split('|');
+    const m = sidedMatch(mid);
+    if (!m) return;
+    const r = state.results[mid] || (state.results[mid] = { marks: {} });
+    const o = { t1: m.t1.slice(), t2: m.t2.slice() };
+    o['t' + ti].reverse();
+    r.o = o;
+    save(); const y = window.scrollY; render(); window.scrollTo(0, y);
+  });
+
   // ---------- match rendering ----------
   function plHtml(pid, idx, m) {
     const r = state.results[m.id] || {};
@@ -97,6 +134,7 @@
       </select>`;
     return `<div class="pl ${E.isJoker(pid) ? 'joker' : ''}"><span class="nm">${name(pid)}</span>${sideTag}${markSel}</div>`;
   }
+  const swapBtn = (m, ti) => (m.sided && (m.day === 1 || (m.day === 2 && E.dayMode(state, m.g, 2) === 'americano'))) ? `<button class="swapside" data-swap="${m.id}|${ti}" title="جای راست و چپ این دو نفر را در همین بازی عوض کن">⇄ جابه‌جایی ساید</button>` : '';
   function matchHtml(m, courtLabel) {
     const r = state.results[m.id] || {};
     const done = E.isDone(state, m.id);
@@ -104,13 +142,13 @@
     const bad = done && m.day && !scoreOk(m.day, r.s1, r.s2);
     return `<div class="match ${cls} ${bad ? 'badscore' : ''}" data-match="${m.id}">
       <div class="court">زمین<b>${fa(courtLabel || m.court)}</b></div>
-      <div class="team t1">${m.t1.map((p, i) => plHtml(p, i, m)).join('')}</div>
+      <div class="team t1">${m.t1.map((p, i) => plHtml(p, i, m)).join('')}${swapBtn(m, 1)}</div>
       <div class="score">
         <input inputmode="numeric" type="number" min="0" max="99" data-mid="${m.id}" data-f="s1" value="${Number.isFinite(r.s1) ? r.s1 : ''}" aria-label="گیم تیم اول">
         <span>:</span>
         <input inputmode="numeric" type="number" min="0" max="99" data-mid="${m.id}" data-f="s2" value="${Number.isFinite(r.s2) ? r.s2 : ''}" aria-label="گیم تیم دوم">
       </div>
-      <div class="team t2">${m.t2.map((p, i) => plHtml(p, i, m)).join('')}</div>
+      <div class="team t2">${m.t2.map((p, i) => plHtml(p, i, m)).join('')}${swapBtn(m, 2)}</div>
     </div>`;
   }
   function roundsHtml(matches, opts = {}) {
@@ -149,9 +187,11 @@
       const v = t.value === '' ? null : parseInt(t.value, 10);
       if (v == null) delete r.marks[t.dataset.pid]; else r.marks[t.dataset.pid] = v;
     }
+    freezeOrient(mid);   // remember the sides this match was actually played on
     // freeze Mexicano rounds as soon as a result exists
-    const m3 = mid.match(/^([AB])-d3-r(\d+)-/);
-    if (m3) E.freezeRound(state, m3[1], parseInt(m3[2], 10));
+    const m3 = mid.match(/^([AB])-d([23])-r(\d+)-/);
+    if (m3 && (m3[2] === '3' || E.ladderMode(state, m3[1], 2))) E.freezeRound(state, m3[1], parseInt(m3[3], 10), +m3[2]);
+    if (m3 && m3[2] === '2' && E.tierMode(state, m3[1], 2)) E.freezeTierRound(state, m3[1], parseInt(m3[3], 10), 2);
     save();
     const card = t.closest('.match');
     if (card) {
@@ -189,11 +229,11 @@
   }
 
   function sideSel(p, g) {
-    const locked = Object.keys(state.results).some(k => k.startsWith(g + '-d1-') && E.isDone(state, k));
+    const locked = false;   // recorded matches keep the sides they were played on, so this can always change
     const v = p.side === 'R' || p.side === 'L' ? p.side : '';
     const lbl = { '': 'هر دو', R: 'راست', L: 'چپ' };
     if (locked) return `<span class="badge ${v ? 'b-blue' : 'b-gray'}" title="بعد از ثبت اولین نتیجه‌ی روز ۱ قفل می‌شود">ساید: ${lbl[v]}</span>`;
-    return `<select class="sidesel" data-side="${p.id}" title="ساید پیش‌فرض بازیکن">
+    return `<select class="sidesel" data-side="${p.id}" title="ساید پیش‌فرض بازیکن؛ بازی‌های ثبت‌شده همان سایدی که بازی شده را نگه می‌دارند">
       <option value="" ${v === '' ? 'selected' : ''}>ساید: هر دو</option>
       <option value="R" ${v === 'R' ? 'selected' : ''}>ساید: راست</option>
       <option value="L" ${v === 'L' ? 'selected' : ''}>ساید: چپ</option></select>`;
@@ -315,7 +355,158 @@
   const jokerNote = () => E.groupInfo(state, group).joker || state.groups[group].players.length % 2
     ? '<div class="note">این گروه فرد است: «جوکر» جای خالی را پر می‌کند. امتیاز جوکر حساب نمی‌شود ولی هم‌تیمی‌اش امتیاز عادی می‌گیرد.</div>' : '';
 
+  // day-2 format switch (americano or ladder) and starting positions for the ladder
+  function modeBox() {
+    const ladder = E.ladderMode(state, group, 2), tier = E.tierMode(state, group, 2), anchor = E.anchorMode(state, group, 2);
+    const started = Object.keys(state.results).some(k => k.startsWith(group + '-d2-') && (E.isDone(state, k)));
+    const seeds = ((state.settings.seedAt || {})[group + '-d2']) || {};
+    const ps = E.people(state, group).filter(p => !p.sub || true);
+    const seedRows = ladder ? `<div class="row" style="gap:8px;margin-top:8px;align-items:center">
+        <span class="small">شروع یک بازیکن از جایگاه مشخص:</span>
+        <select id="seedPid" ${started ? 'disabled' : ''}><option value="">انتخاب بازیکن</option>${state.groups[group].players.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
+        <select id="seedPos" ${started ? 'disabled' : ''}>${Array.from({ length: state.groups[group].players.length }, (_, i) => `<option value="${i + 1}" ${i === 4 ? 'selected' : ''}>جایگاه ${fa(i + 1)}</option>`).join('')}</select>
+        <button class="btn light" data-act="seedSet" ${started ? 'disabled' : ''}>ثبت</button>
+        ${Object.entries(seeds).map(([pid, pos]) => `<span class="badge b-blue">${name(pid)}: جایگاه ${fa(pos)} <a href="#" data-seeddel="${pid}" style="color:inherit">✕</a></span>`).join(' ')}
+      </div>` : '';
+    return `<div class="card"><div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+        <b>قالب روز ۲:</b>
+        <label><input type="radio" name="d2mode" value="americano" ${ladder || tier || anchor ? '' : 'checked'} ${started ? 'disabled' : ''}> آمریکانو (سایدهای برعکس روز ۱)</label>
+        <label><input type="radio" name="d2mode" value="anchor" ${anchor ? 'checked' : ''} ${started ? 'disabled' : ''}> برترهای ثابت + چالشگر ثابت</label>
+        <label><input type="radio" name="d2mode" value="ladder" ${ladder ? 'checked' : ''} ${started ? 'disabled' : ''}> نردبان (زمین برتر)</label>
+        <label><input type="radio" name="d2mode" value="tiered" ${tier ? 'checked' : ''} ${started ? 'disabled' : ''}> گروه برتر + صندلی مرزی</label>
+        ${started ? '<span class="small muted">بعد از ثبت اولین نتیجه‌ی روز ۲ قفل است.</span>' : ''}
+      </div>${seedRows}${tier ? tierEditor(started) : ''}${anchor ? anchorEditor(started) : ''}</div>`;
+  }
+  function tierEditor(locked) {
+    const k = group + '-d2';
+    const cfg = (state.settings.tier || {})[k] || {};
+    const role = pid => (cfg.elite || []).includes(pid) ? 'elite' : cfg.seat === pid ? 'seat' : (cfg.challengers || []).includes(pid) ? 'chall' : '';
+    const ps = state.groups[group].players;
+    const ok = !!E.tierConfig(state, group, 2);
+    return `<div style="margin-top:10px"><span class="small">نقش هر بازیکن (۵ نفر «برتر»، ۱ نفر «مرزی»، بقیه «چالشگر»):</span>
+      <div class="tierroles">${ps.map(p => `<label class="tierrole ${role(p.id)}"><span>${esc(p.name)}</span>
+        <select data-tierrole="${p.id}" ${locked ? 'disabled' : ''}>
+          <option value="" ${role(p.id) === '' ? 'selected' : ''}>—</option>
+          <option value="elite" ${role(p.id) === 'elite' ? 'selected' : ''}>برتر</option>
+          <option value="seat" ${role(p.id) === 'seat' ? 'selected' : ''}>مرزی</option>
+          <option value="chall" ${role(p.id) === 'chall' ? 'selected' : ''}>چالشگر</option>
+        </select></label>`).join('')}</div>
+      ${ok ? '' : '<div class="warn" style="margin-top:8px">برای ساخت برنامه دقیقاً ۵ نفر «برتر»، ۱ نفر «مرزی» و ۲ تا ۴ نفر «چالشگر» انتخاب کنید.</div>'}</div>`;
+  }
+  view.addEventListener('change', e => {
+    const pid = e.target.dataset.tierrole;
+    if (!pid) return;
+    state.settings.tier = state.settings.tier || {};
+    const k = group + '-d2';
+    const cfg = Object.assign({ elite: [], seat: null, challengers: [] }, state.settings.tier[k]);
+    cfg.elite = (cfg.elite || []).filter(x => x !== pid);
+    cfg.challengers = (cfg.challengers || []).filter(x => x !== pid);
+    if (cfg.seat === pid) cfg.seat = null;
+    const v = e.target.value;
+    if (v === 'elite') cfg.elite.push(pid);
+    if (v === 'chall') cfg.challengers.push(pid);
+    if (v === 'seat') { if (cfg.seat) cfg.challengers.push(cfg.seat); cfg.seat = pid; }
+    state.settings.tier[k] = cfg;
+    save(); const y = window.scrollY; render(); window.scrollTo(0, y);
+  });
+
+  function anchorEditor(locked) {
+    const k = group + '-d2';
+    const c = (state.settings.anchor || {})[k] || {};
+    const role = pid => (c.top || []).includes(pid) ? 'elite' : c.anchor === pid ? 'seat' : (c.subs || []).includes(pid) ? 'chall' : '';
+    const ok = !!E.anchorConfig(state, group, 2);
+    return `<div style="margin-top:10px"><span class="small">نقش‌ها: ۴ نفر «برتر» (همیشه در زمین، هم‌تیمی‌شان می‌چرخد)، ۱ نفر «چالشگر ثابت» (هر دور جلوی برترها)، ۳ یا ۴ نفر «جایگزین» (به نوبت هم‌تیمی چالشگر ثابت):</span>
+      <div class="tierroles">${state.groups[group].players.map(p => `<label class="tierrole ${role(p.id)}"><span>${esc(p.name)}</span>
+        <select data-anchorrole="${p.id}" ${locked ? 'disabled' : ''}>
+          <option value="" ${role(p.id) === '' ? 'selected' : ''}>—</option>
+          <option value="elite" ${role(p.id) === 'elite' ? 'selected' : ''}>برتر</option>
+          <option value="seat" ${role(p.id) === 'seat' ? 'selected' : ''}>چالشگر ثابت</option>
+          <option value="chall" ${role(p.id) === 'chall' ? 'selected' : ''}>جایگزین</option>
+        </select></label>`).join('')}</div>
+      ${ok ? '' : '<div class="warn" style="margin-top:8px">برای ساخت برنامه دقیقاً ۴ نفر «برتر»، ۱ نفر «چالشگر ثابت» و ۳ یا ۴ نفر «جایگزین» انتخاب کنید.</div>'}</div>`;
+  }
+  view.addEventListener('change', e => {
+    const pid = e.target.dataset.anchorrole;
+    if (!pid) return;
+    state.settings.anchor = state.settings.anchor || {};
+    const k = group + '-d2';
+    const c = Object.assign({ top: [], anchor: null, subs: [] }, state.settings.anchor[k]);
+    c.top = (c.top || []).filter(x => x !== pid);
+    c.subs = (c.subs || []).filter(x => x !== pid);
+    if (c.anchor === pid) c.anchor = null;
+    const v = e.target.value;
+    if (v === 'elite') c.top.push(pid);
+    if (v === 'chall') c.subs.push(pid);
+    if (v === 'seat') { if (c.anchor) c.subs.push(c.anchor); c.anchor = pid; }
+    state.settings.anchor[k] = c;
+    save(); const y = window.scrollY; render(); window.scrollTo(0, y);
+  });
+
+  function viewAnchor() {
+    const w = needGroup(); if (w) return w;
+    const t = E.anchorDay(state, group, 2);
+    let mates = '';
+    if (!t.error) {
+      const c = t.cfg;
+      const rows = c.subs.map(sp => {
+        const ms = t.matches.filter(m => m.court === 1 && m.t2.includes(sp) && E.isDone(state, m.id));
+        const d = ms.reduce((a, m) => a + (state.results[m.id].s2 - state.results[m.id].s1), 0);
+        const wins = ms.filter(m => state.results[m.id].s2 > state.results[m.id].s1).length;
+        return { sp, n: ms.length, d, wins };
+      });
+      mates = `<div class="card"><b>هم‌تیمی‌های ${name(c.anchor)}</b> <span class="small muted">(نتیجه‌ی تیم در زمین ۱ جلوی برترها)</span>
+        <div class="tierroles" style="margin-top:8px">${rows.map(x => `<span class="tierrole ${x.n ? (x.d > 0 ? 'elite' : x.d < 0 ? 'seat' : '') : ''}">${name(x.sp)}: ${x.n ? `${fa(x.wins)} برد از ${fa(x.n)}، تفاضل ${fmt(x.d, 0)}` : '<span class="muted">هنوز بازی نکرده</span>'}</span>`).join('')}</div></div>`;
+    }
+    return `<h2>روز ۲ · برترهای ثابت و چالشگر ثابت · گروه ${group}</h2>
+      <p class="lead">چهار نفر برتر همیشه در زمین‌اند و هر دور هم‌تیمی‌شان عوض می‌شود. در هر دو زمین یک جفت برتر جلوی چالشگرها بازی می‌کند: در زمین ۱ چالشگر ثابت با یک هم‌تیمی چرخشی، در زمین ۲ دو نفر از جایگزین‌ها. یک جایگزین به نوبت استراحت می‌کند. اگر تیم چالشگر جفت برتر را ببرد، هر دو نفرش ۱ امتیاز جایزه می‌گیرند.</p>
+      ${modeBox()}
+      ${ruleBox(2)}
+      ${t.error ? '' : `<div class="card">${progress(t.matches)}</div>${mates}${roundsHtml(t.matches)}`}`;
+  }
+
+  function viewTiered() {
+    const w = needGroup(); if (w) return w;
+    const t = E.tiered(state, group, 2);
+    const done = t.rounds.filter(rd => rd.matches.every(m => E.isDone(state, m.id))).length;
+    const fin = done === 9;
+    const sc = v => v == null ? '—' : fmtScore(v);
+    const swapLine = t.swaps.map(x => `<li>بعد از دور ${fa(x.after)}: ${x.swapped
+      ? `<b class="pos">${name(x.best)}</b> (${sc(x.bestScore)}) جای ${name(x.holder)} (${sc(x.holder ? x.holderScore : null)}) را در صندلی مرزی گرفت.`
+      : `${name(x.holder)} (${sc(x.holderScore)}) صندلی مرزی را نگه داشت${x.best ? `؛ بهترین چالشگر ${name(x.best)} (${sc(x.bestScore)})` : ''}.`}</li>`).join('');
+    const nextCheck = [3, 6].find(r => r > done);
+    const elite = (t.elite || []).map(name).join('، ');
+    return `<h2>روز ۲ · گروه برتر و صندلی مرزی · گروه ${group}</h2>
+      <p class="lead">زمین ۱ همیشه ۴ نفر از «گروه برتر + صاحب صندلی مرزی» است و هم‌تیمی‌ها می‌چرخند. در زمین ۲، دو نفری از این شش نفر که در زمین ۱ نیستند هر کدام با یک چالشگر هم‌تیمی می‌شوند و یک چالشگر استراحت می‌کند. بعد از دور ۳ و دور ۶ امتیاز امروزِ صاحب صندلی مرزی با بهترین چالشگر مقایسه می‌شود (بدون امتیاز جایزه‌ی زمین ۱)؛ اگر چالشگر بالاتر بود جایشان عوض می‌شود. هر بازی در زمین ۱ یک امتیاز جایزه دارد.</p>
+      ${modeBox()}
+      ${ruleBox(2)}
+      ${t.error ? '' : `<div class="grid2">
+        <div class="card">${fa(done)} از ۹ دور ${fin ? '<span class="badge b-ok">تمام شد</span>' : ''}
+          <div class="progress"><i style="width:${Math.round(done / 9 * 100)}%"></i></div>
+          <div class="small" style="margin-top:8px">گروه برتر: ${elite}</div>
+          <div style="margin-top:6px">صاحب فعلی صندلی مرزی: <span class="badge b-warn">${name(t.seat)}</span></div>
+          ${nextCheck ? `<div class="small muted" style="margin-top:4px">بررسی بعدی: بعد از دور ${fa(nextCheck)}</div>` : ''}</div>
+        <div class="card"><b>جابه‌جایی‌ها</b>${swapLine ? `<ul class="small" style="margin:6px 0 0;padding-right:18px">${swapLine}</ul>` : '<p class="small muted" style="margin:6px 0 0">هنوز بررسی‌ای انجام نشده.</p>'}</div>
+      </div>
+      ${roundsHtml(t.matches, { titleFn: m => { const rd = t.rounds.find(x => x.r === m.round); return `دور ${fa(m.round)} <span class="small muted">– مرزی: ${name(rd.seat)}</span>`; } })}`}`;
+  }
+  view.addEventListener('change', e => {
+    if (e.target.name !== 'd2mode') return;
+    state.settings.dayMode = state.settings.dayMode || {};
+    state.settings.dayMode[group] = Object.assign({}, state.settings.dayMode[group], { 2: e.target.value });
+    save(); render();
+  });
+  view.addEventListener('click', e => {
+    const a = e.target.closest('[data-seeddel]');
+    if (!a) return;
+    e.preventDefault();
+    const k = group + '-d2';
+    if (state.settings.seedAt && state.settings.seedAt[k]) { delete state.settings.seedAt[k][a.dataset.seeddel]; save(); render(); }
+  });
+
   function viewAmericano(day) {
+    if (day === 2 && E.ladderMode(state, group, 2)) return viewMexicano(2);
+    if (day === 2 && E.tierMode(state, group, 2)) return viewTiered();
+    if (day === 2 && E.anchorMode(state, group, 2)) return viewAnchor();
     const w = needGroup(); if (w) return w;
     const info = E.groupInfo(state, group);
     const ms = E.americano(state, group, day);
@@ -323,28 +514,34 @@
     setTimerDefault(min);
     return `<h2>روز ${fa(day)} · آمریکانو · گروه ${group}</h2>
       <p class="lead">هر بازیکن با همه (یا تقریباً همه) یک بار هم‌تیمی می‌شود. ${day === 1 ? 'هر کس تا جای ممکن در ساید پیش‌فرض خودش (تب بازیکنان) بازی می‌کند؛ اگر هر دو هم‌تیمی یک ساید داشته باشند، یکی در ساید دیگر می‌رود.' : 'همان جفت‌های روز ۱ با سایدهای برعکس، تا هر کس ساید دوم را هم تجربه کند.'}</p>${ruleBox(day)}
+      ${day === 2 ? modeBox() : ''}
       ${info.n === 7 ? jokerNote() : ''}
       <div class="card">${progress(ms)}</div>
       ${roundsHtml(ms)}`;
   }
 
-  function viewMexicano() {
+  function viewMexicano(day = 3) {
     const w = needGroup(); if (w) return w;
-    const info = E.groupInfo(state, group);
-    const mx = E.mexicano(state, group);
+    const info = E.groupInfo(state, group, day);
+    const mx = E.mexicano(state, group, day);
     const min = { 8: 13, 9: 11, 10: 10 }[info.tableN];
     setTimerDefault(min);
     const standings = Object.entries(mx.pts).sort((a, b) => b[1] - a[1]);
     const finished = mx.rounds.length === mx.total && mx.rounds[mx.rounds.length - 1].matches.every(m => E.isDone(state, m.id));
-    return `<h2>روز ۳ · مکزیکانو · گروه ${group}</h2>
-      <p class="lead">هر دور بر اساس رتبه‌ی لحظه‌ای چیده می‌شود: زمین ۱ نفرات ۱+۴ مقابل ۲+۳، زمین ۲ نفرات ۵+۸ مقابل ۶+۷. بازی در زمین ۱ برای هر نفر ۱ امتیاز اضافه دارد. دور بعد وقتی نتیجه‌ی دور فعلی کامل شد ظاهر می‌شود. ساید هر نفر بر اساس ساید بهترش در روز ۱ و ۲ پیشنهاد شده.</p>
+    const title = day === 2 ? `روز ۲ · نردبان (زمین برتر) · گروه ${group}` : `روز ۳ · مکزیکانو · گروه ${group}`;
+    const lead = day === 2
+      ? 'چالش: «خودت را به زمین برتر برسان و همان‌جا بمان». هر دور بر اساس جدول لحظه‌ای چیده می‌شود: زمین ۱ (زمین برتر) نفرات ۱+۴ مقابل ۲+۳، زمین ۲ نفرات ۵+۸ مقابل ۶+۷. هر کس بهتر بازی کند بالا می‌رود و بازنده‌های زمین برتر پایین می‌آیند. هر بازی در زمین برتر ۱ امتیاز جایزه دارد. هر دور یک نفر استراحت می‌کند (به نوبت). دور بعد وقتی نتیجه‌ی دور فعلی کامل شد ظاهر می‌شود.'
+      : 'هر دور بر اساس رتبه‌ی لحظه‌ای چیده می‌شود: زمین ۱ نفرات ۱+۴ مقابل ۲+۳، زمین ۲ نفرات ۵+۸ مقابل ۶+۷. بازی در زمین ۱ برای هر نفر ۱ امتیاز اضافه دارد. دور بعد وقتی نتیجه‌ی دور فعلی کامل شد ظاهر می‌شود. ساید هر نفر بر اساس ساید بهترش در روز ۱ و ۲ پیشنهاد شده.';
+    return `<h2>${title}</h2>
+      <p class="lead">${lead}</p>
+      ${day === 2 ? modeBox() : ''}
       ${info.n === 7 ? jokerNote() : ''}
-      ${ruleBox(3)}
+      ${ruleBox(day)}
       <div class="grid2">
         <div class="card">${fa(Math.min(mx.rounds.length, mx.total))} از ${fa(mx.total)} دور ${finished ? '<span class="badge b-ok">تمام شد</span>' : ''}
           <div class="progress"><i style="width:${Math.round((finished ? mx.total : mx.rounds.length - 1) / mx.total * 100)}%"></i></div></div>
-        <div class="card"><b>جدول لحظه‌ای روز ۳</b> <span class="small muted">(تفاضل گیم + امتیاز زمین ۱)</span><br>
-          ${standings.map(([p, v], i) => `<span class="small">${fa(i + 1)}. ${name(p)} <b>${fmt(v, 0)}</b></span>`).join(' · ')}</div>
+        <div class="card"><b>جدول لحظه‌ای روز ${fa(day)}</b> <span class="small muted">(تفاضل گیم + امتیاز زمین ۱)</span><br>
+          ${standings.map(([p, v], i) => `<span class="small">${fa(i + 1)}. ${name(p)} <b>${fmt(v, 0)}</b></span>`).join('، ')}</div>
       </div>
       ${roundsHtml(mx.matches)}`;
   }
@@ -425,10 +622,25 @@
       a.click();
     },
     importData() { document.getElementById('importFile').click(); },
+    printRank() { printRanking(group); },
+    seedSet() {
+      const pid = document.getElementById('seedPid').value, pos = +document.getElementById('seedPos').value;
+      if (!pid) return;
+      state.settings.seedAt = state.settings.seedAt || {};
+      const k = group + '-d2';
+      state.settings.seedAt[k] = Object.assign({}, state.settings.seedAt[k], { [pid]: pos });
+      save(); render();
+    },
     syncConnect() {
       const t = document.getElementById('syncToken').value, p = document.getElementById('syncPass').value;
       if (!t || !p) { alert('کلید گیت‌هاب و رمز تیم هر دو لازم است.'); return; }
       window.Sync.configure(t, p).then(() => render());
+    },
+    syncPush() {
+      const t = document.getElementById('syncToken').value, p = document.getElementById('syncPass').value;
+      if (!t || !p) { alert('کلید گیت‌هاب و رمز تیم هر دو لازم است.'); return; }
+      if (!confirm('داده‌های سرور (برای همه‌ی ادمین‌ها و صفحه‌ی بازیکنان) با داده‌های همین دستگاه جایگزین می‌شود. مطمئنید؟')) return;
+      window.Sync.configure(t, p, { overwrite: true }).then(() => render());
     },
     syncNow() { window.Sync.sync({ publish: true }); },
     syncOff() { if (confirm('اتصال این دستگاه قطع شود؟ داده‌های روی گیت‌هاب دست نمی‌خورد.')) { window.Sync.disconnect(); render(); } },
@@ -455,6 +667,28 @@
     }
   };
 
+  // printable ranking (names, score, rank) for both groups -> browser "Save as PDF"
+  function printRanking(g0) {
+    const today = new Date().toLocaleDateString('fa-IR', { year: 'numeric', month: 'long', day: 'numeric' });
+    const sec = g => {
+      if (!E.groupInfo(state, g).ok) return '';
+      const rows = E.ranking(state, g, 4);
+      return `<section class="pr-group"><table>
+        <thead><tr><th>رتبه</th><th class="pr-nm">نام بازیکن</th><th>امتیاز</th></tr></thead>
+        <tbody>${rows.map((r, i) => `<tr class="${i < 4 && r.score != null ? 'hi' : ''}"><td>${fa(i + 1)}</td><td class="pr-nm">${name(r.pid)}</td><td>${r.score == null ? '—' : fmtScore(r.score)}</td></tr>`).join('')}</tbody>
+      </table></section>`;
+    };
+    let box = document.getElementById('printArea');
+    if (!box) { box = document.createElement('div'); box.id = 'printArea'; document.body.appendChild(box); }
+    box.innerHTML = `<header><h1>رتبه‌بندی استعدادیابی پدل – گروه ${g0}</h1><p>${today}</p></header>${sec(g0)}
+      <footer>امتیاز از ۱۰۰، میانگین روزهای بازی‌شده</footer>`;
+    document.body.classList.add('printing');
+    const done = () => { document.body.classList.remove('printing'); window.removeEventListener('afterprint', done); };
+    window.addEventListener('afterprint', done);
+    const go = () => setTimeout(() => window.print(), 50);
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(go); else go();
+  }
+
   function viewRank() {
     const w = needGroup(); if (w) return w;
     const rows = E.ranking(state, group, 4);
@@ -471,34 +705,52 @@
       return `<td style="background:${bg}" title="${fa(p.n)} بازی · تفاضل واقعی ${fmt(p.avgDiff)}">${fmt(v)}</td>`;
     };
     const topPairs = Object.values(ch.pairs).sort((a, b) => b.avgChem - a.avgChem).slice(0, 5);
-    return `<h2>رتبه‌بندی · گروه ${group}</h2>
+    // wins / draws / losses over days 1-4
+    const all = E.collect(state, [1, 2, 3, 4].flatMap(d => E.dayMatches(state, group, d)));
+    const wdl = pid => {
+      const x = all[pid];
+      if (!x || !x.n) return '<span class="muted">—</span>';
+      return `<span class="wdl"><span class="pill w">${fa(x.w)} برد</span>${x.d ? `<span class="pill d">${fa(x.d)} مساوی</span>` : ''}<span class="pill l">${fa(x.l)} باخت</span></span>`;
+    };
+    // games on the side opposite to the declared one (days 1-2)
+    const sidedSt = E.collect(state, E.dayMatches(state, group, 1).concat(E.dayMatches(state, group, 2)));
+    const offSide = pid => {
+      const dec = E.declaredSide(state, pid), x = sidedSt[pid];
+      if (!dec) return '<span class="muted small">هر دو ساید</span>';
+      const o = x && (dec === 'R' ? x.reves : x.drive);
+      if (!o || !o.n) return '<span class="muted small">بازی نکرده</span>';
+      const mk = o.markN ? o.mark / o.markN : null;
+      const v = o.diff / o.n;
+      return `<div class="stat"><b class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${fmt(v)}</b><small>در ساید ${dec === 'R' ? 'چپ' : 'راست'}، ${fa(o.n)} بازی${mk == null ? '' : '، مربی \u2066' + fa(mk.toFixed(1)) + '\u2069'}</small></div>`;
+    };
+    // how well he fits with partners: average chemistry and best partner (days 1-3)
+    const fit = pid => {
+      const ps = Object.values(ch.pairs).filter(p => p.ids.includes(pid));
+      if (!ps.length) return '<span class="muted">—</span>';
+      const n = ps.reduce((a, p) => a + p.n, 0);
+      const avg = ps.reduce((a, p) => a + p.chem, 0) / n;
+      const best = ps.slice().sort((a, b) => b.avgChem - a.avgChem)[0];
+      const mate = best.ids.find(x => x !== pid);
+      return `<div class="stat"><b class="${avg > 0 ? 'pos' : avg < 0 ? 'neg' : ''}">${fmt(avg)}</b><small>بهترین: ${name(mate)}</small></div>`;
+    };
+    return `<div class="rankhead"><h2>رتبه‌بندی · گروه ${group}</h2><button class="btn light" data-act="printRank">خروجی PDF گروه ${group}</button></div>
       <p class="lead">نمره‌ی هر روز (۰ تا ۱۰۰) = ۵۰٪ میانگین تفاضل گیم در هر بازی (نرمال‌شده) + ۵۰٪ میانگین نمره‌ی مربی. نمره‌ی کل = میانگین روزها. چهار نفر اول برای روز ۵ امن‌اند.</p>
-      <div class="card tablewrap"><table>
-        <thead><tr><th>#</th><th style="text-align:right">بازیکن</th><th>روز ۱</th><th>روز ۲</th><th>روز ۳</th><th>روز ۴</th><th>کل</th><th>ساید بهتر</th></tr></thead>
+      <div class="rankwrap"><table class="rank">
+        <thead><tr><th class="c-rk">#</th><th class="c-nm">بازیکن</th><th class="c-tot">کل</th><th>برد و باخت</th><th>ساید بهتر</th><th>ساید مخالف</th><th>هماهنگی</th><th>روز ۱</th><th>روز ۲</th><th>روز ۳</th><th>روز ۴</th></tr></thead>
         <tbody>${rows.map((r, i) => {
           const pr = prefs[r.pid];
           const dec = E.declaredSide(state, r.pid);
-          const side = pr ? (pr.pref === 'drive' ? '<span class="side drive">راست</span>' : '<span class="side reves">چپ</span>') : dec ? `<span class="muted small">${dec === 'R' ? 'راست' : 'چپ'} (اعلامی)</span>` : '<span class="muted">—</span>';
-          return `<tr class="${i === 3 ? 'cut' : ''} ${i < 4 && r.score != null ? 'safe' : ''}"><td>${fa(i + 1)}</td><td class="nm">${name(r.pid)}${r.withdrawn ? ' <span class="badge b-bad">انصراف</span>' : ''}</td>${r.days.map(v => `<td>${fmtScore(v)}</td>`).join('')}<td><b>${fmtScore(r.score)}</b></td><td>${side}</td></tr>`;
+          const side = pr ? (pr.pref === 'drive' ? '<span class="side drive">راست</span>' : '<span class="side reves">چپ</span>') : dec ? `<span class="side ghost">${dec === 'R' ? 'راست' : 'چپ'}</span>` : '<span class="muted">—</span>';
+          const safe = i < 4 && r.score != null;
+          const tot = r.score == null ? '<span class="muted">—</span>' : `<b>${fmtScore(r.score)}</b><i class="bar"><i style="width:${Math.max(4, Math.round(r.score))}%"></i></i>`;
+          return `${i === 4 ? '<tr class="cutline"><td colspan="11"><span>خط امن روز ۵</span></td></tr>' : ''}<tr class="${safe ? 'safe' : ''}">
+            <td class="c-rk"><span class="rk">${fa(i + 1)}</span></td>
+            <td class="c-nm">${name(r.pid)}${r.withdrawn ? ' <span class="badge b-bad">انصراف</span>' : ''}</td>
+            <td class="c-tot">${tot}</td><td>${wdl(r.pid)}</td><td>${side}</td><td>${offSide(r.pid)}</td><td>${fit(r.pid)}</td>
+            ${r.days.map(v => `<td class="dy">${v == null ? '<span class="muted">—</span>' : fmtScore(v)}</td>`).join('')}</tr>`;
         }).join('')}</tbody></table></div>
 
-      <h3>ساید راست در مقابل ساید چپ (روز ۱ و ۲)</h3>
-      <div class="card tablewrap"><table>
-        <thead><tr><th style="text-align:right">بازیکن</th><th>راست: تفاضل</th><th>راست: مربی</th><th>چپ: تفاضل</th><th>چپ: مربی</th></tr></thead>
-        <tbody>${ids.map(pid => {
-          const p = prefs[pid];
-          if (!p) return `<tr><td class="nm">${name(pid)}</td><td colspan="4" class="muted">هنوز داده‌ی کافی نیست</td></tr>`;
-          const dm = p.drive.markN ? p.drive.mark / p.drive.markN : null, rm = p.reves.markN ? p.reves.mark / p.reves.markN : null;
-          return `<tr><td class="nm">${name(pid)}</td><td>${fmt(p.drive.diff / p.drive.n)}</td><td>${dm == null ? '—' : fa(dm.toFixed(1))}</td><td>${fmt(p.reves.diff / p.reves.n)}</td><td>${rm == null ? '—' : fa(rm.toFixed(1))}</td></tr>`;
-        }).join('')}</tbody></table></div>
-
-      <h3>ماتریس هماهنگی جفت‌ها (روز ۱ تا ۳)</h3>
-      <p class="small muted">عدد = تفاضل واقعی جفت منهای تفاضلی که از سطح فردی دو نفر انتظار می‌رفت (میانگین بازی‌ها). سبز یعنی این دو نفر با هم بهتر از جمع سطح فردی‌شان بازی کرده‌اند.</p>
-      <div class="card tablewrap"><table class="chem">
-        <thead><tr><th></th>${ids.map(p => `<th>${name(p)}</th>`).join('')}</tr></thead>
-        <tbody>${ids.map(a => `<tr><td class="nm">${name(a)}</td>${ids.map(b => cell(a, b)).join('')}</tr>`).join('')}</tbody>
-      </table></div>
-      ${topPairs.length ? `<div class="card"><b>هماهنگ‌ترین جفت‌ها تا اینجا:</b> ${topPairs.map(p => `${name(p.ids[0])} + ${name(p.ids[1])} <span class="badge b-ok">${fmt(p.avgChem)}</span>`).join(' · ')}</div>` : ''}`;
+      <p class="small muted ranknote">برد و باخت: همه‌ی بازی‌های روز ۱ تا ۴. ساید بهتر: اگر هنوز در هر دو ساید بازی نکرده، ساید پیش‌فرضش کم‌رنگ نشان داده می‌شود. ساید مخالف: میانگین تفاضل گیم (و نمره‌ی مربی) در بازی‌هایی از روز ۱ و ۲ که بازیکن در سایدی غیر از ساید پیش‌فرض خودش بازی کرده؛ عدد داخل پرانتز تعداد این بازی‌هاست. هماهنگی: میانگین اینکه با هم‌تیمی‌هایش چقدر بهتر یا بدتر از انتظار بازی کرده (مثبت یعنی هم‌تیمی‌ها کنارش بهتر بازی کرده‌اند) و بهترین هم‌تیمی‌اش.</p>`;
   }
 
   function viewDay5() {
@@ -570,6 +822,7 @@
         <div class="row" style="margin-top:8px">
           <button class="btn" data-act="syncConnect">${window.Sync && window.Sync.configured() ? 'به‌روزرسانی کلیدها' : 'اتصال'}</button>
           <button class="btn light" data-act="syncNow">همگام‌سازی و انتشار الان</button>
+          <button class="btn ghost" style="color:var(--ink)" data-act="syncPush" title="برای وقتی که داده‌ی درست روی این دستگاه است">فرستادن داده‌ی این دستگاه به سرور (جایگزین)</button>
           ${window.Sync && window.Sync.configured() ? '<button class="btn ghost" style="color:var(--red)" data-act="syncOff">قطع اتصال این دستگاه</button>' : ''}
         </div>
         <p class="small" id="syncText" style="margin:8px 0 0">${window.Sync ? window.Sync.status.text : ''}</p>
@@ -715,6 +968,7 @@
 
   // ---------- main render ----------
   function render() {
+    if (freezeAllOrient()) persist();
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     document.querySelectorAll('#groupbar button').forEach(b => b.classList.toggle('on', b.dataset.group === group));
     document.getElementById('groupbar').classList.toggle('hidden', ['help', 'players', 'd5', 'data'].includes(tab));
@@ -752,6 +1006,18 @@
     });
     window.Sync.init();
   }
+  if (window.Db) {
+    const dbEl = document.getElementById('dbStatus');
+    window.Db.onStatus(st => {
+      if (!dbEl) return;
+      dbEl.style.display = st.kind === 'off' ? 'none' : '';
+      dbEl.className = 'sync ' + st.kind;
+      dbEl.textContent = { ok: 'MySQL ✓', busy: 'MySQL…', pending: 'MySQL…', error: 'MySQL ✗' }[st.kind] || '';
+      dbEl.title = st.text;
+    });
+    window.Db.init();
+  }
+  if (freezeAllOrient()) persist();
   tShow();
   document.getElementById('timer').style.display = 'none';   // game-based format: no round timer
   render();
