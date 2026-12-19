@@ -195,10 +195,13 @@
   function realIds(state, g) { return people(state, g).map(p => p.id); }
 
   function dayMatches(state, g, day) {
+    if (manualMode(state, g, day)) return manualDay(state, g, day);
     if (ladderMode(state, g, day)) return mexicano(state, g, day).matches;
     if (tierMode(state, g, day)) return tiered(state, g, day).matches;
     if (anchorMode(state, g, day)) return anchorDay(state, g, day).matches;
     if (day === 1 || day === 2) return americano(state, g, day);
+    if (manualMode(state, g, day)) return manualDay(state, g, day);
+    if (sidesMode(state, g, day)) return sidesDay(state, g, day).matches;
     if (day === 3) return mexicano(state, g).matches;
     if (day === 4) return day4Matches(state, g);
     return [];
@@ -297,7 +300,65 @@
   // ---------- Day 3: Mexicano ----------
   // day 3 always; day 2 too when the group's day-2 mode is 'ladder'
   function dayMode(state, g, day) {
-    return day === 2 ? (((state.settings.dayMode || {})[g] || {})[2] || 'americano') : null;
+    const v = ((state.settings.dayMode || {})[g] || {})[day];
+    if (v === 'manual') return 'manual';
+    if (day === 2) return v || 'americano';
+    if (day === 3) return v || 'mexicano';
+    return null;
+  }
+  function sidesMode(state, g, day) { return dayMode(state, g, day) === 'sides'; }
+  function manualMode(state, g, day) { return dayMode(state, g, day) === 'manual'; }
+  // matches entered as played (not generated): settings.manual[`${g}-d${day}`] = [{round, court, t1, t2, sided, label}]
+  function manualDay(state, g, day = 3) {
+    const list = (state.settings.manual || {})[`${g}-d${day}`] || [];
+    return list.map((x, i) => ({ id: `${g}-d${day}-m${i + 1}`, g, day, round: x.round || i + 1, court: x.court || 1, t1: x.t1, t2: x.t2, rest: x.rest || [], fill: [], bonus: 0, sided: !!x.sided, manual: true, label: x.label || '' }));
+  }
+
+  // ---------- Day 3 option: best-left / best-right shootout ----------
+  // six players on one court: 2 fixed left (L), 2 fixed right (R), 2 swing players (W) who play
+  // 3 games on each side. 9 rounds; everyone plays 6 and rests 3; nobody rests twice in a row.
+  // team = [right, left]
+  const SIDES_SCHED = [
+    [['R0', 'W0'], ['W1', 'L1']],
+    [['R1', 'L1'], ['W1', 'L0']],
+    [['R0', 'W1'], ['W0', 'L0']],
+    [['R0', 'L1'], ['R1', 'W0']],
+    [['R0', 'L0'], ['R1', 'W1']],
+    [['W0', 'L1'], ['W1', 'L0']],
+    [['R0', 'L0'], ['R1', 'W0']],
+    [['R0', 'L1'], ['R1', 'W1']],
+    [['R1', 'L0'], ['W0', 'L1']]
+  ];
+  function sidesConfig(state, g, day = 3) {
+    const c = (state.settings.sides || {})[`${g}-d${day}`];
+    if (!c || !c.L || !c.R || !c.W || c.L.length !== 2 || c.R.length !== 2 || c.W.length !== 2) return null;
+    return c;
+  }
+  function sidesDay(state, g, day = 3) {
+    const c = sidesConfig(state, g, day);
+    if (!c) return { matches: [], total: 9, error: 'config' };
+    const who = k => c[k[0]][+k[1]];
+    const six = [...c.L, ...c.R, ...c.W];
+    const matches = SIDES_SCHED.map((rd, i) => {
+      const t1 = rd[0].map(who), t2 = rd[1].map(who);
+      const on = new Set([...t1, ...t2]);
+      return { id: `${g}-d${day}-r${i + 1}-c1`, g, day, round: i + 1, court: 1, t1, t2, rest: six.filter(p => !on.has(p)), fill: [], bonus: 0, sided: true };
+    });
+    return { matches, total: 9, cfg: c };
+  }
+  // per-side table for the shootout: avg game difference (+ coach mark) on each side
+  function sidesTable(state, g, day = 3) {
+    const t = sidesDay(state, g, day);
+    if (t.error) return null;
+    const st = collect(state, t.matches);
+    const row = (pid, side) => {
+      const s = st[pid], x = s && (side === 'R' ? s.drive : s.reves);
+      if (!x || !x.n) return { pid, side, n: 0, diff: 0, avg: null, mark: null };
+      return { pid, side, n: x.n, diff: x.diff, avg: x.diff / x.n, mark: x.markN ? x.mark / x.markN : null };
+    };
+    const sort = a => a.sort((p, q) => (q.avg ?? -99) - (p.avg ?? -99) || (q.mark ?? 0) - (p.mark ?? 0));
+    const c = t.cfg;
+    return { L: sort([...c.L, ...c.W].map(p => row(p, 'L'))), R: sort([...c.R, ...c.W].map(p => row(p, 'R'))), cfg: c };
   }
   function ladderMode(state, g, day) { return dayMode(state, g, day) === 'ladder'; }
   function tierMode(state, g, day) { return dayMode(state, g, day) === 'tiered'; }
@@ -646,6 +707,6 @@
     };
   }
 
-  const api = { people, findPerson, isAbsent, resolve, GROUPS, MIN_N, MAX_N, emptyState, isJoker, jokerId, playerName, playerGroup, groupInfo, isDone, americano, collect, scoreTable, dayMatches, dayScores, ladderMode, tierMode, anchorMode, anchorDay, anchorConfig, dayMode, tiered, tierConfig, freezeTierRound, ranking, sidePrefs, effPrefs, declaredSide, assignSides, mexicano, freezeRound, chemistry, bestMatching, day4Suggest, day4Matches, day5Setup, day5Matches, day5Result };
+  const api = { people, findPerson, isAbsent, resolve, GROUPS, MIN_N, MAX_N, emptyState, isJoker, jokerId, playerName, playerGroup, groupInfo, isDone, americano, collect, scoreTable, dayMatches, dayScores, ladderMode, tierMode, anchorMode, anchorDay, anchorConfig, dayMode, manualMode, manualDay, sidesMode, sidesDay, sidesConfig, sidesTable, tiered, tierConfig, freezeTierRound, ranking, sidePrefs, effPrefs, declaredSide, assignSides, mexicano, freezeRound, chemistry, bestMatching, day4Suggest, day4Matches, day5Setup, day5Matches, day5Result };
   if (typeof module !== 'undefined') module.exports = api; else root.Engine = api;
 })(typeof window !== 'undefined' ? window : globalThis);

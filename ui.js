@@ -139,7 +139,7 @@
     const r = state.results[m.id] || {};
     const done = E.isDone(state, m.id);
     const cls = done ? (r.s1 > r.s2 ? 'win1' : r.s2 > r.s1 ? 'win2' : '') : '';
-    const bad = done && m.day && !scoreOk(m.day, r.s1, r.s2);
+    const bad = done && m.day && !m.manual && !scoreOk(m.day, r.s1, r.s2);
     return `<div class="match ${cls} ${bad ? 'badscore' : ''}" data-match="${m.id}">
       <div class="court">زمین<b>${fa(courtLabel || m.court)}</b></div>
       <div class="team t1">${m.t1.map((p, i) => plHtml(p, i, m)).join('')}${swapBtn(m, 1)}</div>
@@ -190,7 +190,7 @@
     freezeOrient(mid);   // remember the sides this match was actually played on
     // freeze Mexicano rounds as soon as a result exists
     const m3 = mid.match(/^([AB])-d([23])-r(\d+)-/);
-    if (m3 && (m3[2] === '3' || E.ladderMode(state, m3[1], 2))) E.freezeRound(state, m3[1], parseInt(m3[3], 10), +m3[2]);
+    if (m3 && ((m3[2] === '3' && !E.sidesMode(state, m3[1], 3)) || E.ladderMode(state, m3[1], 2))) E.freezeRound(state, m3[1], parseInt(m3[3], 10), +m3[2]);
     if (m3 && m3[2] === '2' && E.tierMode(state, m3[1], 2)) E.freezeTierRound(state, m3[1], parseInt(m3[3], 10), 2);
     save();
     const card = t.closest('.match');
@@ -520,6 +520,97 @@
       ${roundsHtml(ms)}`;
   }
 
+
+  // ---------- day 3: mexicano or best-left/best-right shootout ----------
+  function d3ModeBox() {
+    const sides = E.sidesMode(state, group, 3);
+    const started = Object.keys(state.results).some(k => k.startsWith(group + '-d3-') && E.isDone(state, k));
+    return `<div class="card"><div class="row" style="gap:10px;align-items:center;flex-wrap:wrap">
+        <b>قالب روز ۳:</b>
+        <label><input type="radio" name="d3mode" value="mexicano" ${sides ? '' : 'checked'} ${started ? 'disabled' : ''}> مکزیکانو</label>
+        <label><input type="radio" name="d3mode" value="sides" ${sides ? 'checked' : ''} ${started ? 'disabled' : ''}> بهترین چپ و بهترین راست (۶ نفر)</label>
+        ${started ? '<span class="small muted">بعد از ثبت اولین نتیجه‌ی روز ۳ قفل است.</span>' : ''}
+      </div>${sides ? sidesEditor(started) : ''}</div>`;
+  }
+  function sidesEditor(locked) {
+    const c = (state.settings.sides || {})[group + '-d3'] || {};
+    const role = pid => (c.L || []).includes(pid) ? 'L' : (c.R || []).includes(pid) ? 'R' : (c.W || []).includes(pid) ? 'W' : '';
+    const cls = { L: 'elite', R: 'chall', W: 'seat', '': '' };
+    const ok = !!E.sidesConfig(state, group, 3);
+    return `<div style="margin-top:10px"><span class="small">نقش‌ها: ۲ نفر «چپ ثابت»، ۲ نفر «راست ثابت»، ۲ نفر «هر دو ساید» (۳ بازی چپ و ۳ بازی راست). بقیه‌ی گروه در این برنامه نیستند.</span>
+      <div class="tierroles">${state.groups[group].players.map(p => `<label class="tierrole ${cls[role(p.id)]}"><span>${esc(p.name)}</span>
+        <select data-siderole="${p.id}" ${locked ? 'disabled' : ''}>
+          <option value="" ${role(p.id) === '' ? 'selected' : ''}>—</option>
+          <option value="L" ${role(p.id) === 'L' ? 'selected' : ''}>چپ ثابت</option>
+          <option value="R" ${role(p.id) === 'R' ? 'selected' : ''}>راست ثابت</option>
+          <option value="W" ${role(p.id) === 'W' ? 'selected' : ''}>هر دو ساید</option>
+        </select></label>`).join('')}</div>
+      ${ok ? '' : '<div class="warn" style="margin-top:8px">برای ساخت برنامه دقیقاً ۲ «چپ ثابت»، ۲ «راست ثابت» و ۲ «هر دو ساید» انتخاب کنید.</div>'}</div>`;
+  }
+  view.addEventListener('change', e => {
+    if (e.target.name === 'd3mode') {
+      state.settings.dayMode = state.settings.dayMode || {};
+      state.settings.dayMode[group] = Object.assign({}, state.settings.dayMode[group], { 3: e.target.value });
+      save(); render(); return;
+    }
+    const pid = e.target.dataset.siderole;
+    if (!pid) return;
+    state.settings.sides = state.settings.sides || {};
+    const k = group + '-d3';
+    const c = Object.assign({ L: [], R: [], W: [] }, state.settings.sides[k]);
+    ['L', 'R', 'W'].forEach(x => { c[x] = (c[x] || []).filter(y => y !== pid); });
+    const v = e.target.value;
+    if (v) c[v].push(pid);
+    state.settings.sides[k] = c;
+    save(); const y = window.scrollY; render(); window.scrollTo(0, y);
+  });
+  function manualView(day) { return group && E.manualMode(state, group, day) ? viewManual(day) : ''; }
+  function viewDay3() {
+    if (group && E.manualMode(state, group, 3)) return viewManual(3);
+    if (group && E.sidesMode(state, group, 3)) return viewSides();
+    return viewMexicano(3);
+  }
+  function viewManual(day) {
+    const w = needGroup(); if (w) return w;
+    const ms = E.dayMatches(state, group, day);
+    const st = E.collect(state, ms);
+    const sideRows = (key) => Object.entries(st).filter(([, s]) => s[key].n).map(([pid, s]) => ({ pid, n: s[key].n, d: s[key].diff }))
+      .sort((a, b) => b.d / b.n - a.d / a.n);
+    const tbl = (key, title, cls) => { const rows = sideRows(key); return rows.length ? `<div class="card"><b><span class="side ${cls}">${title}</span> دوبل در ساید ${title}</b>
+      <div style="overflow-x:auto"><table class="rank" style="margin-top:8px"><thead><tr><th>#</th><th>نام</th><th>بازی</th><th>تفاضل گیم</th><th>میانگین</th></tr></thead><tbody>
+      ${rows.map((r, i) => `<tr><td>${fa(i + 1)}</td><td>${name(r.pid)}</td><td>${fa(r.n)}</td><td class="${r.d > 0 ? 'pos' : r.d < 0 ? 'neg' : ''}">${fmt(r.d, 0)}</td><td>${fmt(r.d / r.n, 1)}</td></tr>`).join('')}
+      </tbody></table></div></div>` : ''; };
+    if (!ms.length) return `<h2>روز ${fa(day)} · گروه ${group}</h2><div class="card muted">در این مرحله برای این روز بازی‌ای نیست.</div>`;
+    const title = (state.settings.dayTitles || {})[day] || 'برنامه‌ی ثابت';
+    const single = ms.some(m => m.t1.length === 1);
+    return `<h2>روز ${fa(day)} · ${title} · گروه ${group}</h2>
+      <p class="lead">برنامه‌ی این روز از قبل چیده شده و ثابت است؛ فقط نتیجه‌ها را وارد کنید.${single ? ' بازی‌های تکی (کراس) یک نفر در هر طرف دارند و در امتیاز روز مثل بقیه‌ی بازی‌ها با تفاضل گیم حساب می‌شوند.' : ''}</p>
+      ${ruleBox(day)}
+      <div class="card">${progress(ms)}</div>
+      ${tbl('reves', 'چپ', 'reves')}${tbl('drive', 'راست', 'drive')}
+      ${roundsHtml(ms, { keyFn: m => m.round, titleFn: m => `دور ${fa(m.round)}` })}`;
+  }
+  function viewSides() {
+    const w = needGroup(); if (w) return w;
+    const t = E.sidesDay(state, group, 3);
+    let tables = '';
+    if (!t.error) {
+      const tb = E.sidesTable(state, group, 3);
+      const swing = new Set(tb.cfg.W);
+      const one = (rows, title, cls) => `<div class="card"><b><span class="side ${cls}">${title}</span> بهترین ${title}</b>
+        <div style="overflow-x:auto"><table class="rank" style="margin-top:8px"><thead><tr><th>#</th><th>نام</th><th>بازی</th><th>تفاضل گیم</th><th>میانگین</th><th>نمره مربی</th></tr></thead><tbody>
+        ${rows.map((r, i) => `<tr class="${i === 0 && r.n ? 'hi' : ''}"><td>${fa(i + 1)}</td><td>${name(r.pid)}${swing.has(r.pid) ? ' <span class="small muted">(دو ساید)</span>' : ''}</td><td>${fa(r.n)}</td>
+          <td class="${r.diff > 0 ? 'pos' : r.diff < 0 ? 'neg' : ''}">${r.n ? fmt(r.diff, 0) : '—'}</td><td>${r.avg == null ? '—' : fmt(r.avg, 1)}</td><td>${r.mark == null ? '—' : fa(r.mark.toFixed(1))}</td></tr>`).join('')}
+        </tbody></table></div></div>`;
+      tables = one(tb.L, 'چپ', 'reves') + one(tb.R, 'راست', 'drive');
+    }
+    return `<h2>روز ۳ · بهترین چپ و بهترین راست · گروه ${group}</h2>
+      <p class="lead">شش نفر روی یک زمین، ۹ دور. در هر بازی هر تیم یک چپ و یک راست دارد. دو نفر «چپ ثابت» همیشه چپ، دو نفر «راست ثابت» همیشه راست، و دو نفر «هر دو ساید» ۳ بازی چپ و ۳ بازی راست بازی می‌کنند. هر نفر ۶ بازی می‌کند و ۳ دور استراحت دارد (هیچ‌کس دو دور پشت هم استراحت نمی‌کند). رتبه‌ی هر ساید با میانگین تفاضل گیم در همان ساید است.</p>
+      ${d3ModeBox()}
+      ${ruleBox(3)}
+      ${t.error ? '' : `<div class="card">${progress(t.matches)}</div>${tables}${roundsHtml(t.matches)}`}`;
+  }
+
   function viewMexicano(day = 3) {
     const w = needGroup(); if (w) return w;
     const info = E.groupInfo(state, group, day);
@@ -534,7 +625,7 @@
       : 'هر دور بر اساس رتبه‌ی لحظه‌ای چیده می‌شود: زمین ۱ نفرات ۱+۴ مقابل ۲+۳، زمین ۲ نفرات ۵+۸ مقابل ۶+۷. بازی در زمین ۱ برای هر نفر ۱ امتیاز اضافه دارد. دور بعد وقتی نتیجه‌ی دور فعلی کامل شد ظاهر می‌شود. ساید هر نفر بر اساس ساید بهترش در روز ۱ و ۲ پیشنهاد شده.';
     return `<h2>${title}</h2>
       <p class="lead">${lead}</p>
-      ${day === 2 ? modeBox() : ''}
+      ${day === 2 ? modeBox() : d3ModeBox()}
       ${info.n === 7 ? jokerNote() : ''}
       ${ruleBox(day)}
       <div class="grid2">
@@ -643,6 +734,17 @@
       window.Sync.configure(t, p, { overwrite: true }).then(() => render());
     },
     syncNow() { window.Sync.sync({ publish: true }); },
+    async phase4() {
+      if (!window.Phase4) return;
+      if (!confirm('گروه‌ها با ترکیب جدید روز ۴ چیده می‌شوند و برنامه‌ی چرخشی روز ۴ ساخته می‌شود. نتایج روزهای ۱ تا ۳ از برنامه و رتبه‌بندی بیرون می‌روند (در بایگانی همین داده‌ها نگه داشته می‌شوند). اگر همگام‌سازی وصل است، داده‌ی سرور و صفحه‌ی بازیکنان هم با همین جایگزین می‌شود. ادامه می‌دهید؟')) return;
+      if (window.Sync && window.Sync.configured()) { try { await window.Sync.sync(); } catch (e) { } }
+      const res = window.Phase4.apply(state);
+      if (!res.ok) { alert(res.error); return; }
+      state = res.state;
+      save(); group = 'A'; tab = 'd4'; localStorage.setItem(KEY + '.tab', tab); localStorage.setItem(KEY + '.group', group); render();
+      if (window.Sync && window.Sync.configured()) await window.Sync.pushOverwrite();
+      render();
+    },
     syncOff() { if (confirm('اتصال این دستگاه قطع شود؟ داده‌های روی گیت‌هاب دست نمی‌خورد.')) { window.Sync.disconnect(); render(); } },
     publicExport() {
       const data = buildPublic();
@@ -826,6 +928,8 @@
           ${window.Sync && window.Sync.configured() ? '<button class="btn ghost" style="color:var(--red)" data-act="syncOff">قطع اتصال این دستگاه</button>' : ''}
         </div>
         <p class="small" id="syncText" style="margin:8px 0 0">${window.Sync ? window.Sync.status.text : ''}</p>
+        ${window.Phase4 && state.phase !== 4 ? `<div class="warn" style="margin-top:10px"><b>مرحله‌ی جدید: روز ۴</b><br><span class="small">گروه A: ایمان، کاوه، سامان، توانا، آراد، فربد، بهراد امامی‌فر، مهمان · گروه B: کیانی، همایون، سبحان، کریمی، خرم شکوه، قاعدی، اجاقی، صدر، پرهام. روزهای ۱ تا ۳ در بایگانی می‌مانند.</span><div style="margin-top:6px"><button class="btn" data-act="phase4">شروع روز ۴ با گروه‌های جدید</button></div></div>` : ''}
+        ${state.phase === 4 ? '<p class="small muted" style="margin:6px 0 0">مرحله‌ی روز ۴ اعمال شده است (روزهای ۱ تا ۳ در بایگانی).</p>' : ''}
         <label class="row small" style="margin-top:8px"><input type="checkbox" id="absZero" ${state.settings.absentZero ? 'checked' : ''}> روز غیبت با امتیاز صفر حساب شود (پیش‌فرض: حساب نمی‌شود و فقط روزهای حاضر میانگین گرفته می‌شود)</label>
         <label class="row small" style="margin-top:8px"><input type="checkbox" id="pubScores" ${state.settings.publicScores !== false ? 'checked' : ''}> نمایش امتیاز (۰ تا ۱۰۰) در صفحه‌ی بازیکنان</label>
       </div>
@@ -924,7 +1028,7 @@
       if (E.isDone(state, m.id)) { o.s1 = r.s1; o.s2 = r.s2; }
       return o;
     };
-    const out = { generatedAt: new Date().toISOString(), groups: {}, days: {}, ranking: {}, day5: null, rules: {} };
+    const out = { generatedAt: new Date().toISOString(), groups: {}, days: {}, ranking: {}, day5: null, rules: {}, dayTitles: state.settings.dayTitles || {} };
     [1, 2, 3, 4, 5].forEach(d => { out.rules[d] = rule(d); });
     for (const g of E.GROUPS) {
       out.groups[g] = E.people(state, g).filter(p => !(state.withdrawn || {})[p.id]).map(p => p.name);
@@ -972,7 +1076,7 @@
     document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     document.querySelectorAll('#groupbar button').forEach(b => b.classList.toggle('on', b.dataset.group === group));
     document.getElementById('groupbar').classList.toggle('hidden', ['help', 'players', 'd5', 'data'].includes(tab));
-    const views = { help: viewHelp, players: viewPlayers, d1: () => viewAmericano(1), d2: () => viewAmericano(2), d3: viewMexicano, d4: viewDay4, rank: viewRank, d5: viewDay5, data: viewData };
+    const views = { help: viewHelp, players: viewPlayers, d1: () => manualView(1) || viewAmericano(1), d2: () => manualView(2) || viewAmericano(2), d3: viewDay3, d4: () => manualView(4) || viewDay4(), rank: viewRank, d5: viewDay5, data: viewData };
     try { view.innerHTML = helpBox(tab) + (views[tab] || viewPlayers)(); }
     catch (err) { console.error(err); view.innerHTML = `<div class="warn">خطا در نمایش: ${esc(err.message)}</div>`; }
   }

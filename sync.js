@@ -211,10 +211,12 @@
     else if (!wasConfigured) joinFresh = true;   // a new device takes the shared data as is
     return sync({ publish: true });
   }
+  // replace the server copy with this device's data, using the saved keys
+  function pushOverwrite() { if (!configured()) return Promise.resolve(false); overwrite = true; return sync({ publish: true }).then(() => true); }
   function disconnect() { cfg = {}; saveCfg(); setStatus('off', 'همگام‌سازی خاموش است'); }
 
   root.Sync = Object.assign(api, {
-    changed, sync, configure, disconnect,
+    changed, sync, configure, disconnect, pushOverwrite,
     configured, onStatus: f => { listeners.push(f); f(status); },
     init() {
       const App = root.App;

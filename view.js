@@ -54,7 +54,7 @@
     const ms = (data.days[group] || {})[d] || [];
     if (!ms.length) return '<div class="card muted">برنامه‌ی این روز هنوز منتشر نشده است.</div>';
     const titles = { 1: 'آمریکانو', 2: 'آمریکانو (سایدهای برعکس)', 3: 'مکزیکانو', 4: 'جفت‌های ثابت' };
-    return `<h2>روز ${fa(d)} · ${titles[d]} · گروه ${group}</h2>${ruleLine(d)}${d === 3 ? '<p class="lead">دورهای روز ۳ بعد از هر دور بر اساس نتیجه‌ها چیده می‌شوند.</p>' : ''}${byRound(ms)}`;
+    return `<h2>روز ${fa(d)} · ${(data.dayTitles || {})[d] || titles[d]} · گروه ${group}</h2>${ruleLine(d)}${d === 3 ? '<p class="lead">دورهای روز ۳ بعد از هر دور بر اساس نتیجه‌ها چیده می‌شوند.</p>' : ''}${byRound(ms)}`;
   }
   function viewDay5() {
     const d = data.day5;
